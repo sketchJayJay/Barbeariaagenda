@@ -14,7 +14,7 @@
   padding: 0;
   overflow: hidden;
   border-radius: 12px;
-  background: #191e16;
+  background: #1c1c1c;
 }
 
 .service-photo {
@@ -23,8 +23,8 @@
   width: 100%;
   aspect-ratio: 3 / 2;
   overflow: hidden;
-  background: #151912;
-  border-bottom: 1px solid #343c2b;
+  background: #181818;
+  border-bottom: 1px solid #393939;
 }
 
 .service-photo img {
@@ -39,7 +39,7 @@
 .service-photo-fallback {
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at center, #49412b, #1b2017 75%);
+  background: radial-gradient(ellipse at center, #49412b, #1e1e1e 75%);
   color: #d7b77a;
 }
 
@@ -64,7 +64,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
-  color: #eeeee6;
+  color: #ededed;
   overflow-wrap: break-word;
 }
 
@@ -82,7 +82,7 @@
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #b0b7a4;
+  color: #b4b4b4;
   white-space: nowrap;
 }
 
@@ -102,7 +102,7 @@
   right: 10px;
   width: 25px;
   height: 25px;
-  border: 2px solid #1a2015;
+  border: 2px solid #1e1e1e;
   box-shadow: 0 2px 10px #0005;
 }
 
@@ -116,7 +116,7 @@
 }
 
 .booking-page .service-photo-note {
-  color: #aab29d;
+  color: #afafaf;
   line-height: 1.7;
 }
 

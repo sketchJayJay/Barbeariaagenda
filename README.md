@@ -1,14 +1,15 @@
-# Barbearia Suprema — v9
+# Barbearia Suprema — v10
 
-Agenda online e painel responsivo em preto e dourado.
+Agenda online com visual em preto, grafite e dourado, área de reservas clara e painel responsivo.
 
-**[ATUALIZACAO-V9.md](ATUALIZACAO-V9.md)** explica a atualização com cadastro simplificado e horários de hoje na instalação existente.
+**[ATUALIZACAO-V10.md](ATUALIZACAO-V10.md)** explica a atualização do visual na instalação existente.
 
 **[LEIA-PRIMEIRO.md](LEIA-PRIMEIRO.md)** explica a atualização no Coolify e a conservação do banco existente. Porta da agenda: **3000**.
 
 **[WHATSAPP-CLIENTES.md](WHATSAPP-CLIENTES.md)** explica o fluxo **WhatsApp da barbearia → confirmação ao cliente**, a autorização por QR Code e a alternativa com API oficial.
 
 - Reservas, comprovante e agenda do celular.
+- Novo visual na página de reservas, painel do barbeiro, caixa e telas de acesso, com fonte incluída no projeto.
 - Escolha direta entre Hoje, Amanhã e Outra data; horários passados ficam indisponíveis.
 - Primeira vez e Já sou cliente visíveis, com busca pelo WhatsApp e resumo antes de confirmar.
 - Fotos de referência dos serviços em cartões adaptados para celular.

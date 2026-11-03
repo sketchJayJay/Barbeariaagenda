@@ -1,8 +1,10 @@
-# Suprema — cadastro e agenda simplificados, versão 9
+# Suprema — novo visual, versão 10
 
 O sistema continua em Node.js + PostgreSQL, pronto para o Coolify, na **porta 3000**.
 
-Esta atualização deixa a identificação do cliente mais simples e libera agendamentos para hoje nos horários que ainda não começaram, usando o fuso de São Paulo. A escolha da data tem três opções visíveis: Hoje, Amanhã e Outra data. Na confirmação, Primeira vez e Já sou cliente aparecem separadas; a busca pelo WhatsApp fica visível e o cadastro novo é salvo junto com a reserva. Leia também [ATUALIZACAO-V9.md](ATUALIZACAO-V9.md).
+Esta atualização refaz a apresentação da Suprema em preto, grafite e dourado. A página de agendamento ganha uma entrada com foto e botão de reserva, cartões claros para os serviços, seleção de data com contraste maior e uma confirmação mais legível. O painel do barbeiro, o caixa e os acessos seguem o mesmo visual. A fonte Manrope está incluída no projeto, sem depender de um serviço externo de fontes. Leia também [ATUALIZACAO-V10.md](ATUALIZACAO-V10.md).
+
+O fluxo de identificação da versão 9 e o agendamento para hoje continuam disponíveis: Hoje, Amanhã e Outra data; Primeira vez e Já sou cliente; busca pelo WhatsApp e cadastro salvo junto com a reserva.
 
 As seis fotos ilustrativas dos serviços, os preços, as durações, as reservas existentes e a integração do WhatsApp foram preservados. As fotos continuam sendo referências geradas, não um portfólio de atendimentos feitos pela barbearia.
 
@@ -47,4 +49,4 @@ Use o endereço HTTPS do sistema. No Android, abra no Chrome e escolha “Adicio
 
 Use Node.js 22 ou superior (Dockerfile: Node.js 24). Execute `npm ci`, configure as variáveis e execute `npm start`. A validação desta versão usa uma base de testes isolada, sem acessar o banco do cliente. `npm test` executa as verificações do relógio da agenda, dos formatos e da seleção de canal do WhatsApp.
 
-A revisão da versão 9 verificou os caminhos de novo cliente, cliente cadastrado e reserva só com nome; busca sem resultado e respostas atrasadas; horários de hoje, datas futuras, encerramento do expediente e virada do dia; conflitos e repetição da confirmação; e telas em 320, 360, 390, 768 e 1440 pixels. A integração do WhatsApp foi preservada; o envio real depende da conexão da conta.
+A revisão verifica os caminhos de novo cliente, cliente cadastrado e reserva só com nome; busca sem resultado e respostas atrasadas; horários de hoje, datas futuras, encerramento do expediente e virada do dia; conflitos e repetição da confirmação; telas em 320, 360, 390, 768 e 1440 pixels; e navegação nos acessos, painel e caixa. A integração do WhatsApp foi preservada; o envio real depende da conexão da conta.
