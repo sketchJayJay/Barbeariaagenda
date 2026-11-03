@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { Pool } = require("pg");
 const { createWhatsApp } = require("./lib/whatsapp");
+const { bookingClock, isFutureStart } = require("./lib/booking-time");
 let whatsapp;
 
 const app = express();
@@ -117,15 +118,12 @@ function buildExistingBookingError(b) {
   if (!b) return "Esse cliente já possui um agendamento ativo. Consulte em Meus agendamentos.";
   const start = b.start_min === null ? "--:--" : toHHMM(Number(b.start_min));
   const service = b.service_label || "serviço";
-  return `Esse cliente já possui um agendamento ativo: ${service} em ${toBRDate(b.date)} às ${start}. Para remarcar, cancele ou finalize o agendamento atual no painel Admin.`;
+  return `Você já tem uma reserva: ${service} em ${toBRDate(b.date)} às ${start}. Consulte em Meus horários. Para remarcar, fale com a barbearia.`;
 }
 
-// Regra: só permite agendamento a partir de amanhã
+// Hoje fica disponível, respeitando os horários que ainda não começaram em São Paulo.
 function minAllowedBookingDateISO() {
-  const spNow = nowInSaoPaulo();
-  const dt = new Date(spNow.getFullYear(), spNow.getMonth(), spNow.getDate());
-  dt.setDate(dt.getDate() + 1);
-  return formatISODateLocal(dt);
+  return bookingClock().today;
 }
 
 function parseISODate(iso) {
@@ -405,7 +403,7 @@ async function addFinanceFromBooking(client, bookingId) {
 app.get("/api/health", async (req, res) => {
   try {
     const r = await getPool().query("SELECT 1 AS ok");
-    res.json({ ok: true, version: "8.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN) });
+    res.json({ ok: true, version: "9.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN) });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -414,9 +412,10 @@ app.get("/api/health", async (req, res) => {
 app.get("/api/services", async (req, res, next) => {
   try {
     const config = await whatsapp.config();
+    const clock = bookingClock();
     res.json({ok:true, owner_whatsapp:config.owner_whatsapp,
-      notification_mode:config.enabled ? 'automatic' : 'manual', notification_target:'customer', min_date:minAllowedBookingDateISO(),
-      today:formatISODateLocal(nowInSaoPaulo()), open:toHHMM(OPEN_MIN),close:toHHMM(CLOSE_MIN),
+      notification_mode:config.enabled ? 'automatic' : 'manual', notification_target:'customer', min_date:clock.today,
+      today:clock.today, current_minute:clock.minute, open:toHHMM(OPEN_MIN),close:toHHMM(CLOSE_MIN),
       services:SERVICES.map(s=>({...s,label:s.label}))});
   } catch(e) { next(e); }
 });
@@ -425,7 +424,7 @@ app.get("/api/customers/lookup", async (req, res) => {
   try {
     const phone = String(req.query.phone || "").trim();
     const digits = phone.replace(/\D/g, "");
-    if (digits.length < 10) return res.status(400).json({ ok: false, error: "Informe um WhatsApp válido." });
+    if (!/^(?:55)?\d{10,11}$/.test(digits)) return res.status(400).json({ ok: false, error: "Informe seu WhatsApp com DDD." });
 
     const phoneE164 = cleanPhone(phone);
     const { rows } = await getPool().query(
@@ -513,7 +512,8 @@ app.get("/api/slots", async (req, res) => {
     const svc = SERVICES.find(s => s.key === serviceKey);
 
     if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida." });
-    if (date < minAllowedBookingDateISO()) return res.json({ ok: true, slots: [] });
+    const clock = bookingClock();
+    if (date < clock.today) return res.json({ ok: true, date, today:clock.today, min_date:clock.today, slots: [] });
     if (!svc) return res.status(400).json({ ok: false, error: "service inválido" });
 
     const { rows } = await getPool().query(
@@ -524,13 +524,14 @@ app.get("/api/slots", async (req, res) => {
       .filter(r => r.start_min !== null && r.end_min !== null)
       .map(r => ({ start: Number(r.start_min), end: Number(r.end_min) }));
 
+    const currentClock = bookingClock();
     const slots = [];
     for (let start = OPEN_MIN; start <= CLOSE_MIN; start += SLOT_STEP) {
       const end = start + svc.duration_min;
       const conflict = end > CLOSE_MIN || busy.some(b => start < b.end && end > b.start);
-      if (!conflict) slots.push({ value: start, label: toHHMM(start) });
+      if (!conflict && isFutureStart(date, start, currentClock)) slots.push({ value: start, label: toHHMM(start) });
     }
-    res.json({ ok: true, slots });
+    res.json({ ok: true, date, today:currentClock.today, min_date:currentClock.today, current_minute:currentClock.minute, slots });
   } catch (e) {
     console.error("slots error:", e);
     res.status(500).json({ ok: false, error: "db_error" });
@@ -552,7 +553,7 @@ app.post("/api/bookings", async (req, res) => {
   if (phone && !/^(?:55)?\d{10,11}$/.test(phoneDigits)) return res.status(400).json({ ok: false, error: "Telefone inválido" });
   if (marketingOptIn && !phone) return res.status(400).json({ ok: false, error: "Para receber promoções, informe o WhatsApp." });
   if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida" });
-  if (date < minAllowedBookingDateISO()) return res.status(400).json({ ok: false, error: "Só é possível agendar a partir de amanhã." });
+  if (date < minAllowedBookingDateISO()) return res.status(400).json({ ok: false, error: "Não é possível agendar para uma data passada." });
   if (!svc) return res.status(400).json({ ok: false, error: "Serviço inválido" });
   if (!Number.isInteger(startMin) || req.body.start_min === "" || req.body.start_min == null || (startMin - OPEN_MIN) % SLOT_STEP !== 0) return res.status(400).json({ ok: false, error: "Horário inválido" });
   if (birthDate && (!parseISODate(birthDate) || birthDate > formatISODateLocal(nowInSaoPaulo()))) return res.status(400).json({ ok: false, error: "Data de nascimento inválida" });
@@ -580,6 +581,12 @@ app.post("/api/bookings", async (req, res) => {
     // Serializa reservas do mesmo cliente e do mesmo dia, inclusive entre réplicas.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['customer:'+(phone ? cleanPhone(phone) : name.toLowerCase())]);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['day:'+date]);
+
+    // Revalida após esperar a trava: um horário pode ter começado durante a confirmação.
+    if (!isFutureStart(date, startMin)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ok:false, code:'time_passed', error:'Esse horário já passou. Escolha um dos próximos horários disponíveis.'});
+    }
 
     // Não permite que o mesmo cliente tenha dois agendamentos ativos ao mesmo tempo.
     // Com WhatsApp, a validação usa o número normalizado para pegar cadastros antigos e novos.

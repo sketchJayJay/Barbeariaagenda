@@ -1,6 +1,7 @@
 (() => {
- const U=Suprema,$=id=>document.getElementById(id),s={services:[],service:null,date:'',start:null,step:1,slots:[],requestKey:null,booking:null,config:null};
- let slotsVersion=0,submitting=false;
+ const U=Suprema,$=id=>document.getElementById(id);
+ const s={services:[],service:null,date:'',start:null,step:1,slots:[],requestKey:null,booking:null,config:null,calendarOpen:false,loadingSlots:false,customerMode:'new',lookupPhone:'',lookupFound:false,lookupPending:false};
+ let slotsVersion=0,lookupVersion=0,submitting=false;
  const servicePhotos={
   corte_sobrancelha:{file:'corte-sobrancelha',alt:'Referência ilustrativa de corte com sobrancelhas alinhadas'},
   corte:{file:'corte',alt:'Referência ilustrativa de corte masculino com degradê'},
@@ -9,10 +10,215 @@
   barba:{file:'barba',alt:'Referência ilustrativa de barba aparada e contornada'},
   corte_barba_pigmentacao:{file:'completo',alt:'Referência ilustrativa de corte, barba e pigmentação'}
  };
- function error(message=''){ $('formError').hidden=!message;$('formError').textContent=message; }
- function summary(){const v=s.service;$('summaryService').textContent=v?.label||'Escolha seu serviço';$('summaryDuration').textContent=v?`${v.duration_min} minutos de cuidado`:'';$('summaryDate').textContent=s.date?U.dateBR(s.date):'Você escolhe';$('summaryTime').textContent=s.start==null?'No seu tempo':time(s.start);$('summaryTotal').textContent=v?U.money(v.price_reais):'—';$('mobileReview').textContent=v&&s.start!=null?`${v.label} · ${U.dateBR(s.date)} · ${time(s.start)} · ${U.money(v.price_reais)}`:'';$('nextStep').disabled=s.step===1?!v:s.start==null; }
- function time(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;}
- function showStep(n){if(n>1&&!s.service)return;if(n===3&&s.start==null)return;s.step=n;error();document.querySelectorAll('.wizard-step').forEach((e,i)=>e.hidden=i+1!==n);document.querySelectorAll('[data-step]').forEach(b=>{const a=Number(b.dataset.step)===n;b.classList.toggle('active',a);b.classList.toggle('complete',Number(b.dataset.step)<n);if(a)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});$('stepCounter').textContent=`0${n} / 03`;$('prevStep').hidden=n===1;$('nextStep').hidden=n===3;$('stepHint').textContent=n===1?'Escolha seu serviço':n===2?'Horário de Brasília':'';$('wizardActions').classList.toggle('final-step',n===3);summary();if(n===2)loadSlots();if(n===3)$('customerName').focus({preventScroll:true});if(innerWidth<=760)$('agendar').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}
+
+ function error(message=''){
+  $('formError').hidden=!message;
+  $('formError').textContent=message;
+ }
+ const digits=value=>String(value||'').replace(/\D/g,'');
+ const validPhone=value=>/^(?:55)?\d{10,11}$/.test(digits(value));
+ const normalizedPhone=value=>{const valueDigits=digits(value);return valueDigits.length===10||valueDigits.length===11?'55'+valueDigits:valueDigits;};
+ function profileMatches(){return s.lookupFound&&s.lookupPhone===normalizedPhone($('customerPhone').value);}
+ function relativeDay(date){return date===s.config?.today?'Hoje':date===U.addDays(s.config?.today||date,1)?'Amanhã':'';}
+ function dateLabel(date){const relative=relativeDay(date);return (relative?relative+' · ':'')+U.dateBR(date);}
+ function time(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+ function summary(){
+  const service=s.service;
+  $('summaryService').textContent=service?.label||'Escolha seu serviço';
+  $('summaryDuration').textContent=service?service.duration_min+' minutos de cuidado':'';
+  $('summaryDate').textContent=s.date?dateLabel(s.date):'Você escolhe';
+  $('summaryTime').textContent=s.start==null?'Escolha um horário':time(s.start);
+  $('summaryTotal').textContent=service?U.money(service.price_reais):'—';
+  $('reviewService').textContent=service?service.label+' · '+service.duration_min+' min':'';
+  $('reviewDate').textContent=s.date?dateLabel(s.date):'';
+  $('reviewTime').textContent=s.start==null?'':time(s.start);
+  $('reviewTotal').textContent=service?U.money(service.price_reais):'';
+  $('nextStep').disabled=s.step===1?!service:s.start==null||s.loadingSlots;
+  document.querySelectorAll('.wizard-nav [data-step]').forEach(button=>{
+   const step=Number(button.dataset.step);
+   button.disabled=step===2?!service:step===3?(!service||s.start==null||s.loadingSlots):false;
+  });
+ }
+ function showStep(n){
+  if(n>1&&!s.service)return;
+  if(n===3&&(s.start==null||s.loadingSlots))return;
+  s.step=n;error();
+  document.querySelectorAll('.wizard-step').forEach((section,i)=>section.hidden=i+1!==n);
+  document.querySelectorAll('.wizard-nav [data-step]').forEach(button=>{
+   const active=Number(button.dataset.step)===n;
+   button.classList.toggle('active',active);
+   button.classList.toggle('complete',Number(button.dataset.step)<n);
+   if(active)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
+  });
+  $('stepCounter').textContent='0'+n+' / 03';
+  $('prevStep').hidden=n===1;
+  $('nextStep').hidden=n===3;
+  $('nextStep').innerHTML=(n===1?'Escolher dia e horário':'Informar meus dados')+' '+U.icon('arrow');
+  $('stepHint').textContent=n===1?'Selecione um serviço':n===2?'Horário de Brasília':'';
+  $('wizardActions').classList.toggle('final-step',n===3);
+  summary();
+  if(n===2){renderDateOptions();loadSlots();}
+  if(n===3){syncCustomerForm();(s.customerMode==='name'?$('customerName'):$('customerPhone')).focus({preventScroll:true});}
+  if(innerWidth<=760)$('agendar').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+ }
+ function renderDateOptions(){
+  if(!s.config)return;
+  const today=s.config.today,tomorrow=U.addDays(today,1);
+  $('todayDate').textContent=U.dateBR(today).slice(0,5);
+  $('tomorrowDate').textContent=U.dateBR(tomorrow).slice(0,5);
+  $('todayWeekday').textContent=new Date(today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'});
+  $('tomorrowWeekday').textContent=new Date(tomorrow+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'});
+  const other=s.date!==today&&s.date!==tomorrow;
+  for(const [id,selected] of [['chooseToday',s.date===today],['chooseTomorrow',s.date===tomorrow],['chooseOtherDate',other]]){
+   $(id).classList.toggle('selected',selected);
+   $(id).setAttribute('aria-pressed',String(selected));
+  }
+  $('otherDateLabel').textContent=other?U.dateBR(s.date):'Abrir calendário';
+  $('datePickerPanel').hidden=!s.calendarOpen;
+  $('chooseOtherDate').setAttribute('aria-expanded',String(s.calendarOpen));
+  $('bookingDate').min=today;
+  $('bookingDate').value=s.date;
+  $('selectedDateLabel').textContent=(relativeDay(s.date)?relativeDay(s.date)+' · ':'')+U.dateLong(s.date);
+  $('sameDayHint').textContent=s.date===today?'Para hoje, aparecem apenas os horários que ainda não passaram.':'Os horários seguem o fuso de Brasília. Escolha uma opção abaixo.';
+ }
+ function setDate(date){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<s.config.today){error('Escolha hoje ou uma data futura.');return;}
+  s.date=date;s.start=null;s.requestKey=null;error();
+  renderDateOptions();summary();
+  if(s.step===2)loadSlots();
+ }
+ async function loadSlots(quiet=false){
+  if(!s.service||!s.date)return;
+  const version=++slotsVersion;
+  s.loadingSlots=true;
+  $('slotsArea').setAttribute('aria-busy','true');
+  if(!quiet){$('slotsArea').innerHTML='<div class="loading-state">Buscando horários livres…</div>';$('slotsCount').textContent='';$('nextAvailable').hidden=true;}
+  summary();
+  try{
+   const result=await U.api('/api/slots?'+new URLSearchParams({date:s.date,service:s.service.key}));
+   if(version!==slotsVersion)return;
+   if(result.today){s.config.today=result.today;s.config.min_date=result.today;$('customerBirth').max=result.today;}
+   if(s.date<s.config.today){
+    s.calendarOpen=false;setDate(s.config.today);
+    U.toast('O dia mudou. Confira os horários de hoje.');return;
+   }
+   s.slots=result.slots||[];
+   if(s.start!=null&&!s.slots.some(slot=>Number(slot.value)===s.start)){
+    s.start=null;s.requestKey=null;
+    if(quiet)U.toast('Esse horário não está mais disponível. Escolha outro.',true);
+   }
+   renderDateOptions();renderSlots();
+  }catch(e){
+   if(version!==slotsVersion)return;
+   s.slots=[];s.start=null;$('slotsCount').textContent='';$('nextAvailable').hidden=true;
+   $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('refresh')+'<h4>Não foi possível carregar os horários.</h4><p>'+U.escape(e.message)+'</p><button type="button" class="btn secondary" id="retrySlots">Tentar novamente</button></div>';
+  }finally{
+   if(version===slotsVersion){s.loadingSlots=false;$('slotsArea').setAttribute('aria-busy','false');summary();}
+  }
+ }
+ function renderSlots(){
+  const today=s.date===s.config.today;
+  $('slotsCount').textContent=s.slots.length?s.slots.length+' livres':'';
+  $('nextAvailable').hidden=s.slots.length>0;
+  if(!s.slots.length){
+   $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('clock')+'<h4>'+(today?'Hoje não há mais horários livres.':'Não há horários livres nessa data.')+'</h4><p>'+(today?'Você pode escolher amanhã ou outra data no calendário.':'Escolha outro dia para encontrar um horário.')+'</p>'+(today?'<button type="button" class="btn primary" id="goTomorrow">Ver horários de amanhã '+U.icon('arrow')+'</button>':'')+'</div>';
+   return;
+  }
+  const groups=[['Manhã',slot=>slot.value<720],['Tarde',slot=>slot.value>=720&&slot.value<1080],['Noite',slot=>slot.value>=1080]];
+  $('slotsArea').innerHTML=groups.map(([label,filter])=>{
+   const slots=s.slots.filter(filter);
+   return slots.length?'<div class="time-group"><span>'+label+'</span><div class="time-grid">'+slots.map(slot=>'<button type="button" class="time-option '+(Number(slot.value)===s.start?'selected':'')+'" data-slot="'+slot.value+'" aria-pressed="'+(Number(slot.value)===s.start)+'">'+U.escape(slot.label)+'</button>').join('')+'</div></div>':'';
+  }).join('');
+ }
+ function lookupStatus(message='',state=''){
+  $('lookupStatus').textContent=message;
+  $('lookupStatus').hidden=!message;
+  $('lookupStatus').dataset.state=state;
+ }
+ function syncCustomerForm(){
+  const returning=s.customerMode==='returning',nameOnly=s.customerMode==='name',ready=!returning||profileMatches();
+  $('newCustomer').classList.toggle('selected',s.customerMode==='new');
+  $('newCustomer').setAttribute('aria-pressed',String(s.customerMode==='new'));
+  $('returningCustomer').classList.toggle('selected',returning);
+  $('returningCustomer').setAttribute('aria-pressed',String(returning));
+  $('nameOnly').checked=nameOnly;
+  $('phoneFields').hidden=nameOnly;
+  $('customerPhone').required=!nameOnly;
+  $('customerPhone').disabled=nameOnly;
+  $('findCustomer').hidden=!returning;
+  $('findCustomer').disabled=s.lookupPending||!validPhone($('customerPhone').value);
+  $('findCustomer').innerHTML=s.lookupPending?'Buscando…':U.icon('search')+' Buscar cadastro';
+  $('customerDetails').hidden=!ready;
+  $('customerName').required=ready;
+  $('customerName').disabled=!ready;
+  $('optionalProfile').hidden=nameOnly;
+  $('customerBirth').disabled=nameOnly||!ready;
+  $('customerMarketing').disabled=nameOnly||!ready;
+  $('customerModeHint').textContent=nameOnly?'Sem WhatsApp, não há envio de confirmação. Guarde o comprovante da reserva.':returning?(profileMatches()?'Seus dados foram preenchidos. Confira o nome e confirme sua reserva.':'Digite o WhatsApp usado no cadastro e toque em Buscar cadastro.'):'Seu cadastro é salvo ao confirmar a reserva.';
+  $('phoneHelp').textContent=returning?'Use o mesmo número que você informou em seu último agendamento.':'A confirmação será enviada para este número quando o WhatsApp da barbearia estiver conectado.';
+  $('submitBooking').disabled=submitting||s.lookupPending||!ready;
+ }
+ function setCustomerMode(mode){
+  ++lookupVersion;s.lookupPending=false;s.customerMode=mode;error();
+  $('useNewCustomer').hidden=true;
+  lookupStatus();
+  if(mode==='returning'&&profileMatches())lookupStatus('Cadastro encontrado. Confira seu nome abaixo.','found');
+  syncCustomerForm();
+ }
+ function phoneChanged(){
+  const matches=profileMatches();
+  if(!matches){
+   ++lookupVersion;s.lookupPending=false;
+   if(s.lookupFound){
+    $('customerName').value='';$('customerBirth').value='';$('customerMarketing').checked=false;
+   }
+   s.lookupFound=false;s.lookupPhone='';
+   $('useNewCustomer').hidden=true;
+   lookupStatus();
+  }
+  syncCustomerForm();
+ }
+ async function findCustomer(){
+  if(s.customerMode!=='returning')return;
+  if(!validPhone($('customerPhone').value)){lookupStatus('Informe o WhatsApp com DDD para buscar seu cadastro.','error');$('customerPhone').focus();return;}
+  const phone=normalizedPhone($('customerPhone').value),version=++lookupVersion;
+  s.lookupPending=true;s.lookupFound=false;s.lookupPhone='';
+  $('useNewCustomer').hidden=true;lookupStatus('Buscando seu cadastro…');error();syncCustomerForm();
+  try{
+   const result=await U.api('/api/customers/lookup?phone='+encodeURIComponent(phone));
+   if(version!==lookupVersion||s.customerMode!=='returning'||phone!==normalizedPhone($('customerPhone').value))return;
+   if(result.found){
+    s.lookupFound=true;s.lookupPhone=phone;
+    $('customerName').value=result.customer.name;
+    $('customerBirth').value=result.customer.birth_date||'';
+    $('customerMarketing').checked=Boolean(result.customer.marketing_opt_in);
+    lookupStatus('Cadastro encontrado. Confira seu nome abaixo.','found');
+   }else{
+    lookupStatus('Não encontramos cadastro com esse número. Confira o WhatsApp ou continue como novo cliente.','missing');
+    $('useNewCustomer').hidden=false;
+   }
+  }catch(e){if(version===lookupVersion)lookupStatus(e.message,'error');}
+  finally{
+   if(version===lookupVersion){s.lookupPending=false;syncCustomerForm();if(profileMatches())$('customerName').focus({preventScroll:true});}
+  }
+ }
+ async function submit(e){
+  e.preventDefault();if(submitting)return;error();
+  if(!s.service||s.start==null){showStep(2);return;}
+  if(s.customerMode==='returning'&&!profileMatches()){lookupStatus('Busque seu cadastro antes de confirmar.','error');$('customerPhone').focus();return;}
+  const name=$('customerName').value.trim(),phone=s.customerMode==='name'?'':$('customerPhone').value.trim();
+  if(name.length<2){error('Informe seu nome, com pelo menos 2 letras.');$('customerName').focus();return;}
+  if(s.customerMode!=='name'&&!validPhone(phone)){error('Informe seu WhatsApp com DDD ou escolha agendar sem WhatsApp.');$('customerPhone').focus();return;}
+  submitting=true;syncCustomerForm();$('submitBooking').textContent='Reservando seu horário…';
+  try{
+   s.requestKey||=(crypto.randomUUID?crypto.randomUUID():'reserva-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+   const result=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,date:s.date,start_min:s.start,marketing_opt_in:s.customerMode!=='name'&&$('customerMarketing').checked,birth_date:s.customerMode==='name'?'':$('customerBirth').value,request_key:s.requestKey})});
+   s.booking=result.booking;showConfirmation(result);s.requestKey=null;
+  }catch(e){
+   if(/ocupado|horário|funcionamento|data passada/i.test(e.message)){s.start=null;showStep(2);}
+   error(e.message);
+  }finally{submitting=false;syncCustomerForm();$('submitBooking').innerHTML='Confirmar meu horário '+U.icon('check');}
+ }
  function renderServices(){
   $('serviceGrid').innerHTML=s.services.map((v,i)=>{
    const photo=servicePhotos[v.key];
@@ -20,19 +226,88 @@
    return `<button type="button" class="service-option ${s.service?.key===v.key?'selected':''}" data-service="${U.escape(v.key)}" aria-pressed="${s.service?.key===v.key}">${visual}<span class="service-content"><strong class="service-name">${U.escape(v.label)}</strong><span class="service-meta"><small>${U.icon('clock')} ${v.duration_min} min</small><span class="service-price">${U.money(v.price_reais)}</span></span></span><span class="selection-mark" aria-hidden="true">${U.icon('check')}</span></button>`;
   }).join('');
  }
- function renderDays(){const first=s.date<s.config.min_date?s.config.min_date:s.date;$('dayStrip').innerHTML=Array.from({length:7},(_,i)=>{const d=U.addDays(first,i),dt=new Date(d+'T12:00:00');return `<button type="button" class="day-option ${s.date===d?'selected':''}" data-date="${d}" aria-pressed="${s.date===d}"><span>${i===0&&d===s.config.min_date?'Amanhã':dt.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.','')}</span><strong>${dt.getDate()}</strong><small>${dt.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')}</small></button>`;}).join('');}
- async function loadSlots(quiet=false){if(!s.service||!s.date)return;const version=++slotsVersion;if(!quiet)$('slotsArea').innerHTML='<div class="loading-state">Buscando horários livres…</div>';try{const j=await U.api(`/api/slots?${new URLSearchParams({date:s.date,service:s.service.key})}`);if(version!==slotsVersion)return;s.slots=j.slots||[];if(s.start!=null&&!s.slots.some(v=>Number(v.value)===s.start)){s.start=null;if(quiet)U.toast('O horário escolhido foi ocupado. Escolha outro.',true);}renderSlots();summary();}catch(e){if(version!==slotsVersion)return;s.slots=[];s.start=null;$('slotsArea').innerHTML=`<div class="empty-state">${U.icon('refresh')}<h4>Não foi possível carregar os horários.</h4><p>${U.escape(e.message)}</p><button class="btn secondary" id="retrySlots">Tentar novamente</button></div>`;summary();}}
- function renderSlots(){$('nextAvailable').hidden=s.slots.length>0;if(!s.slots.length){$('slotsArea').innerHTML=`<div class="empty-state">${U.icon('calendar')}<h4>Esse dia ficou concorrido.</h4><p>Escolha outra data para encontrar um horário livre.</p></div>`;return;}const groups=[['Manhã',v=>v.value<720],['Tarde',v=>v.value>=720&&v.value<1080],['Noite',v=>v.value>=1080]];$('slotsArea').innerHTML=groups.map(([name,filter])=>{const rows=s.slots.filter(filter);return rows.length?`<div class="time-group"><span>${name}</span><div class="time-grid">${rows.map(v=>`<button type="button" class="time-option ${Number(v.value)===s.start?'selected':''}" data-slot="${v.value}" aria-pressed="${Number(v.value)===s.start}">${U.escape(v.label)}</button>`).join('')}</div></div>`:'';}).join('');}
- function setDate(date){s.date=date;s.start=null;s.requestKey=null;$('bookingDate').value=date;renderDays();summary();loadSlots();}
- async function submit(e){e.preventDefault();if(submitting)return;error();if(!s.service||s.start==null){showStep(2);return;}const name=$('customerName').value.trim(),phone=$('nameOnly').checked?'':$('customerPhone').value.trim();if(name.length<2){error('Informe seu nome, com pelo menos 2 letras.');$('customerName').focus();return;}if(!$('nameOnly').checked&&!/^(?:55)?\d{10,11}$/.test(phone.replace(/\D/g,''))){error('Informe seu WhatsApp com DDD ou escolha agendar só com o nome.');$('customerPhone').focus();return;}submitting=true;$('submitBooking').disabled=true;$('submitBooking').textContent='Reservando seu horário…';try{s.requestKey||=(crypto.randomUUID?crypto.randomUUID():`reserva-${Date.now()}-${Math.random().toString(36).slice(2)}`);const j=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,date:s.date,start_min:s.start,marketing_opt_in:!$('nameOnly').checked&&$('customerMarketing').checked,birth_date:$('nameOnly').checked?'':$('customerBirth').value,request_key:s.requestKey})});s.booking=j.booking;showConfirmation(j);s.requestKey=null;}catch(e){error(e.message);if(/ocupado|horário|funcionamento/i.test(e.message)){s.start=null;showStep(2);error(e.message);}}finally{submitting=false;$('submitBooking').disabled=false;$('submitBooking').innerHTML=`Confirmar meu horário ${U.icon('check')}`;}}
  function receiptText(b){return `✂️ Barbearia Suprema\nReserva: ${b.ticket}\nCliente: ${b.name}\nServiço: ${b.service_label}\nData: ${U.dateBR(b.date)}\nHorário: ${b.start} às ${b.end}\nValor: ${U.money(b.price_reais)}\n\nAté lá!`;}
  function showConfirmation(j){const b=j.booking,n=j.notification||{};$('wizard').hidden=true;$('confirmation').hidden=false;$('receipt').innerHTML=`<div class="receipt-ticket"><span>SUA RESERVA</span><strong>${U.escape(b.ticket)}</strong></div><h3>${U.escape(b.name)}</h3><p>${U.escape(b.service_label)}</p><div class="receipt-when"><span>${U.icon('calendar')}${U.dateBR(b.date)}</span><span>${U.icon('clock')}${U.escape(b.start)}</span></div><div class="receipt-value"><span>Pagamento na barbearia</span><strong>${U.money(b.price_reais)}</strong></div>`;const link=n.whatsapp_url||`https://wa.me/${s.config.owner_whatsapp}?text=${encodeURIComponent(receiptText(b))}`;$('sendToBarber').href=link;$('sendToBarber').hidden=!s.config.owner_whatsapp;$('notificationNote').textContent=n.status==='accepted'?'A confirmação foi aceita pelo serviço de WhatsApp. Confira o número informado.':n.status==='pending'||n.status==='sending'?'Seu horário já está salvo. A confirmação para o seu WhatsApp está na fila de envio.':n.status==='no_phone'?'Seu horário já está salvo. Como você reservou sem telefone, guarde este comprovante.':'Seu horário já está salvo. Guarde este comprovante; a confirmação por WhatsApp ainda não foi enviada.';$('sendToBarber').firstChild.textContent='Falar com a barbearia ';$('confirmation').scrollIntoView({behavior:'smooth',block:'start'});}
  function downloadCalendar(){const b=s.booking;if(!b)return;const escapeICS=t=>String(t).replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&');const stamp=(t)=>{const d=new Date(`${b.date}T${t}:00-03:00`);return d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');};const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Suprema//Agenda//PT-BR','BEGIN:VEVENT',`UID:${b.ticket}@suprema`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}`,`DTSTART:${stamp(b.start)}`,`DTEND:${stamp(b.end)}`,`SUMMARY:${escapeICS('Suprema · '+b.service_label)}`,`DESCRIPTION:${escapeICS('Reserva '+b.ticket+' — '+b.name)}`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar;charset=utf-8'}));a.download=`Suprema-${b.ticket}.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
- document.addEventListener('click',e=>{const service=e.target.closest('[data-service]'),slot=e.target.closest('[data-slot]'),day=e.target.closest('[data-date]'),step=e.target.closest('[data-step]');if(service){s.service=s.services.find(v=>v.key===service.dataset.service);s.start=null;s.requestKey=null;renderServices();summary();}if(slot){s.start=Number(slot.dataset.slot);s.requestKey=null;renderSlots();summary();}if(day)setDate(day.dataset.date);if(step)showStep(Number(step.dataset.step));if(e.target.closest('#retrySlots'))loadSlots();});
- $('nextStep').onclick=()=>showStep(s.step+1);$('prevStep').onclick=()=>showStep(s.step-1);$('bookingDate').onchange=()=>{if($('bookingDate').value&&$('bookingDate').checkValidity())setDate($('bookingDate').value);};$('bookingForm').onsubmit=submit;$('nameOnly').onchange=()=>{$('phoneFields').hidden=$('nameOnly').checked;};$('copyReceipt').onclick=()=>U.copy(receiptText(s.booking));$('downloadCalendar').onclick=downloadCalendar;$('newBooking').onclick=()=>{s.start=null;s.service=null;s.booking=null;s.requestKey=null;$('confirmation').hidden=true;$('wizard').hidden=false;$('bookingForm').reset();$('phoneFields').hidden=false;renderServices();showStep(1);};
- $('nextAvailable').onclick=async()=>{const btn=$('nextAvailable');btn.disabled=true;btn.textContent='Procurando…';try{for(let n=1;n<=14;n++){const date=U.addDays(s.date,n),j=await U.api(`/api/slots?${new URLSearchParams({date,service:s.service.key})}`);if(j.slots.length){setDate(date);return;}}U.toast('Sem horários nos próximos 14 dias. Consulte outra data.',true);}catch(e){U.toast(e.message,true);}finally{btn.disabled=false;btn.textContent='Buscar próximo dia disponível';}};
- $('findCustomer').onclick=async()=>{const btn=$('findCustomer');btn.disabled=true;try{const j=await U.api(`/api/customers/lookup?phone=${encodeURIComponent($('customerPhone').value)}`);if(j.found){$('customerName').value=j.customer.name;$('customerBirth').value=j.customer.birth_date||'';$('customerMarketing').checked=j.customer.marketing_opt_in;$('lookupStatus').textContent='Cadastro encontrado. Confira seus dados.';}else $('lookupStatus').textContent='Primeira visita? É só confirmar sua reserva.';}catch(e){$('lookupStatus').textContent=e.message;}finally{btn.disabled=false;}};
- $('openMyBookings').onclick=()=>{if(!$('myBookingsDialog').open)$('myBookingsDialog').showModal();};$('closeMyBookings').onclick=()=>$('myBookingsDialog').close();$('myBookingsForm').onsubmit=async e=>{e.preventDefault();$('searchBookings').disabled=true;try{const j=await U.api(`/api/customers/bookings?phone=${encodeURIComponent($('myPhone').value)}`);$('myBookingsResult').innerHTML=j.bookings.length?j.bookings.map(b=>`<article class="my-booking"><span class="status-badge active">Reservado</span><h3>${U.escape(b.service_label)}</h3><p>${U.dateBR(b.date)} às <b>${U.escape(b.start)}</b></p><small>${U.escape(b.ticket)} · ${U.money(b.price_reais)}</small></article>`).join(''):'<div class="empty-state"><h3>Nenhum horário futuro por aqui.</h3><p>Confira o número ou faça sua próxima reserva.</p></div>';}catch(e){$('myBookingsResult').textContent=e.message;}finally{$('searchBookings').disabled=false;}};
- async function init(){try{const j=await U.api('/api/services');s.config=j;s.services=j.services;s.date=j.min_date;$('bookingDate').min=j.min_date;$('bookingDate').value=s.date;$('customerBirth').max=j.today;$('openingHours').textContent=`Atendimento das ${j.open} às ${j.close}`;$('contactBarber').href=`https://wa.me/${j.owner_whatsapp}?text=${encodeURIComponent('Olá! Gostaria de falar com a Barbearia Suprema.')}`;renderServices();renderDays();summary();}catch(e){error(e.message);$('serviceGrid').innerHTML='<p class="muted">Recarregue a página para tentar novamente.</p>';$('openingHours').textContent='Consulte os horários com a barbearia.';}}
- setInterval(()=>{if(s.step===2&&!document.hidden&&!submitting)loadSlots(true);},25000);init();
+
+ document.addEventListener('click',e=>{
+  const service=e.target.closest('[data-service]'),slot=e.target.closest('[data-slot]'),step=e.target.closest('[data-step]');
+  if(service){
+   s.service=s.services.find(item=>item.key===service.dataset.service);
+   s.start=null;s.requestKey=null;s.slots=[];++slotsVersion;s.loadingSlots=false;
+   renderServices();summary();
+  }
+  if(slot&&!s.loadingSlots){s.start=Number(slot.dataset.slot);s.requestKey=null;renderSlots();summary();}
+  if(step&&!step.disabled)showStep(Number(step.dataset.step));
+  if(e.target.closest('#retrySlots'))loadSlots();
+  if(e.target.closest('#goTomorrow')){s.calendarOpen=false;setDate(U.addDays(s.config.today,1));}
+ });
+ $('nextStep').onclick=()=>showStep(s.step+1);
+ $('prevStep').onclick=()=>showStep(s.step-1);
+ $('chooseToday').onclick=()=>{s.calendarOpen=false;setDate(s.config.today);};
+ $('chooseTomorrow').onclick=()=>{s.calendarOpen=false;setDate(U.addDays(s.config.today,1));};
+ $('chooseOtherDate').onclick=()=>{
+  s.calendarOpen=true;renderDateOptions();
+  const input=$('bookingDate');input.focus({preventScroll:true});
+  try{if(typeof input.showPicker==='function')input.showPicker();}catch{}
+ };
+ $('bookingDate').onchange=()=>{if($('bookingDate').value&&$('bookingDate').checkValidity())setDate($('bookingDate').value);};
+ $('bookingForm').onsubmit=submit;
+ $('newCustomer').onclick=()=>setCustomerMode('new');
+ $('returningCustomer').onclick=()=>{setCustomerMode('returning');$('customerPhone').focus({preventScroll:true});};
+ $('useNewCustomer').onclick=()=>{setCustomerMode('new');$('customerName').focus({preventScroll:true});};
+ $('nameOnly').onchange=()=>setCustomerMode($('nameOnly').checked?'name':'new');
+ $('customerPhone').addEventListener('input',phoneChanged);
+ $('customerPhone').addEventListener('keydown',e=>{if(e.key==='Enter'&&s.customerMode==='returning'){e.preventDefault();if(!s.lookupPending)findCustomer();}});
+ $('findCustomer').onclick=findCustomer;
+ $('copyReceipt').onclick=()=>U.copy(receiptText(s.booking));
+ $('downloadCalendar').onclick=downloadCalendar;
+ $('newBooking').onclick=()=>{
+  ++lookupVersion;++slotsVersion;
+  s.start=null;s.service=null;s.booking=null;s.requestKey=null;s.slots=[];s.loadingSlots=false;
+  s.lookupFound=false;s.lookupPhone='';s.lookupPending=false;s.calendarOpen=false;s.date=s.config.today;
+  $('confirmation').hidden=true;$('wizard').hidden=false;$('bookingForm').reset();
+  setCustomerMode('new');renderServices();renderDateOptions();showStep(1);
+ };
+ $('nextAvailable').onclick=async()=>{
+  const button=$('nextAvailable'),date=s.date,service=s.service?.key,version=slotsVersion;
+  if(!service)return;
+  button.disabled=true;button.textContent='Procurando…';
+  try{
+   for(let day=1;day<=14;day++){
+    const candidate=U.addDays(date,day),result=await U.api('/api/slots?'+new URLSearchParams({date:candidate,service}));
+    if(version!==slotsVersion||date!==s.date||service!==s.service?.key)return;
+    if(result.slots.length){s.calendarOpen=candidate!==s.config.today&&candidate!==U.addDays(s.config.today,1);setDate(candidate);return;}
+   }
+   U.toast('Sem horários nos próximos 14 dias. Escolha outra data no calendário.',true);
+  }catch(e){U.toast(e.message,true);}
+  finally{button.disabled=false;button.innerHTML='Procurar próximo dia livre '+U.icon('arrow');}
+ };
+ $('openMyBookings').onclick=()=>{if(!$('myBookingsDialog').open)$('myBookingsDialog').showModal();};
+ $('closeMyBookings').onclick=()=>$('myBookingsDialog').close();
+ $('myBookingsForm').onsubmit=async e=>{
+  e.preventDefault();$('searchBookings').disabled=true;
+  try{
+   const result=await U.api('/api/customers/bookings?phone='+encodeURIComponent($('myPhone').value));
+   $('myBookingsResult').innerHTML=result.bookings.length?result.bookings.map(booking=>'<article class="my-booking"><span class="status-badge active">Reservado</span><h3>'+U.escape(booking.service_label)+'</h3><p>'+U.dateBR(booking.date)+' às <b>'+U.escape(booking.start)+'</b></p><small>'+U.escape(booking.ticket)+' · '+U.money(booking.price_reais)+'</small></article>').join(''):'<div class="empty-state"><h3>Nenhum horário futuro por aqui.</h3><p>Confira o número ou faça sua próxima reserva.</p></div>';
+  }catch(e){$('myBookingsResult').textContent=e.message;}
+  finally{$('searchBookings').disabled=false;}
+ };
+ async function init(){
+  try{
+   const config=await U.api('/api/services');
+   s.config=config;s.services=config.services;s.date=config.today;
+   $('bookingDate').min=config.today;$('bookingDate').value=s.date;$('customerBirth').max=config.today;
+   $('openingHours').textContent='Atendimento das '+config.open+' às '+config.close;
+   $('contactBarber').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Gostaria de falar com a Barbearia Suprema.');
+   renderServices();renderDateOptions();syncCustomerForm();summary();
+   $('nextStep').innerHTML='Escolher dia e horário '+U.icon('arrow');
+  }catch(e){
+   error(e.message);$('serviceGrid').innerHTML='<p class="muted">Recarregue a página para tentar novamente.</p>';
+   $('openingHours').textContent='Consulte os horários com a barbearia.';
+  }
+ }
+ setInterval(()=>{if(s.step===2&&!document.hidden&&!submitting)loadSlots(true);},25000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s.step===2)loadSlots(true);});
+ init();
 })();

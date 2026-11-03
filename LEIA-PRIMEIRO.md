@@ -1,8 +1,10 @@
-# Suprema — fotos dos serviços, versão 8
+# Suprema — cadastro e agenda simplificados, versão 9
 
 O sistema continua em Node.js + PostgreSQL, pronto para o Coolify, na **porta 3000**.
 
-Esta atualização acrescenta seis fotos ilustrativas aos cartões de serviço, com arquivos WebP locais em duas resoluções para computador e celular. As imagens são referências geradas, não um portfólio de atendimentos feitos pela barbearia. Os serviços, preços, durações, reservas e integração do WhatsApp permanecem os mesmos.
+Esta atualização deixa a identificação do cliente mais simples e libera agendamentos para hoje nos horários que ainda não começaram, usando o fuso de São Paulo. A escolha da data tem três opções visíveis: Hoje, Amanhã e Outra data. Na confirmação, Primeira vez e Já sou cliente aparecem separadas; a busca pelo WhatsApp fica visível e o cadastro novo é salvo junto com a reserva. Leia também [ATUALIZACAO-V9.md](ATUALIZACAO-V9.md).
+
+As seis fotos ilustrativas dos serviços, os preços, as durações, as reservas existentes e a integração do WhatsApp foram preservados. As fotos continuam sendo referências geradas, não um portfólio de atendimentos feitos pela barbearia.
 
 Se o serviço Evolution já está instalado, atualize somente a aplicação da agenda. Preserve as variáveis `WHATSAPP_PROVIDER`, `EVOLUTION_API_URL`, `EVOLUTION_API_KEY` e `EVOLUTION_INSTANCE` já configuradas no Coolify. A autorização do número pelo QR Code continua sendo feita no painel da agenda.
 
@@ -31,7 +33,7 @@ Este ZIP prepara a integração; a conta real ainda precisa ser conectada e o en
 - `/admin`: agenda por dia, busca, filtros de status, conclusão/cancelamento, financeiro, contatos com autorização e histórico de confirmações do WhatsApp.
 - `/finance`: acesso independente ao caixa, consulta diária/semanal/mensal, lançamentos com data própria e exclusão.
 - `/admin/login` e `/finance/login`: mantêm as senhas de ambiente.
-- Reservas online continuam liberadas **a partir de amanhã**, com referência no fuso de São Paulo.
+- Reservas online ficam liberadas **a partir de hoje**. Para hoje, somente horários que ainda não começaram aparecem; o servidor também valida essa regra na confirmação. A referência é o fuso de São Paulo.
 - Os serviços e preços do arquivo original foram mantidos. O término do serviço deve caber no expediente, até `CLOSE_TIME`.
 - Horários simultâneos são protegidos por transações e travas no banco. Repetir uma confirmação com a mesma chave não cria outra reserva.
 - Concluir um atendimento lança a receita uma vez. Clicar de novo não recria uma receita que foi excluída do financeiro. Atendimentos concluídos ficam encerrados; correções de valor são feitas no caixa.
@@ -43,6 +45,6 @@ Use o endereço HTTPS do sistema. No Android, abra no Chrome e escolha “Adicio
 
 ## 5. Desenvolvimento
 
-Use Node.js 22 ou superior (Dockerfile: Node.js 24). Execute `npm ci`, configure as variáveis e execute `npm start`. A validação desta versão usou uma base de testes isolada, sem acessar o banco do cliente. `npm test` executa as verificações locais dos formatos e da seleção de canal do WhatsApp.
+Use Node.js 22 ou superior (Dockerfile: Node.js 24). Execute `npm ci`, configure as variáveis e execute `npm start`. A validação desta versão usa uma base de testes isolada, sem acessar o banco do cliente. `npm test` executa as verificações do relógio da agenda, dos formatos e da seleção de canal do WhatsApp.
 
-A revisão da entrega verificou migração de dados antigos, persistência após reinício, reservas e conflitos, autenticação, exclusão financeira, fila/reenvio de avisos e telas em 360, 390 e 768 pixels. O webhook foi testado localmente e a resposta da Cloud API foi simulada; o envio real precisa ser conferido após conectar a conta.
+A revisão da versão 9 verificou os caminhos de novo cliente, cliente cadastrado e reserva só com nome; busca sem resultado e respostas atrasadas; horários de hoje, datas futuras, encerramento do expediente e virada do dia; conflitos e repetição da confirmação; e telas em 320, 360, 390, 768 e 1440 pixels. A integração do WhatsApp foi preservada; o envio real depende da conexão da conta.
