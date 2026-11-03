@@ -403,7 +403,7 @@ async function addFinanceFromBooking(client, bookingId) {
 app.get("/api/health", async (req, res) => {
   try {
     const r = await getPool().query("SELECT 1 AS ok");
-    res.json({ ok: true, version: "10.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN) });
+    res.json({ ok: true, version: "11.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN) });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -550,7 +550,7 @@ app.post("/api/bookings", async (req, res) => {
 
   if (!name || name.length < 2 || name.length > 100) return res.status(400).json({ ok: false, error: "Nome inválido" });
   const phoneDigits = phone.replace(/\D/g, "");
-  if (phone && !/^(?:55)?\d{10,11}$/.test(phoneDigits)) return res.status(400).json({ ok: false, error: "Telefone inválido" });
+  if (!/^(?:55)?\d{10,11}$/.test(phoneDigits)) return res.status(400).json({ ok: false, error: "Informe seu WhatsApp com DDD para confirmar a reserva." });
   if (marketingOptIn && !phone) return res.status(400).json({ ok: false, error: "Para receber promoções, informe o WhatsApp." });
   if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida" });
   if (date < minAllowedBookingDateISO()) return res.status(400).json({ ok: false, error: "Não é possível agendar para uma data passada." });

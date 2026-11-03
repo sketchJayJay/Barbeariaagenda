@@ -58,7 +58,7 @@
   $('wizardActions').classList.toggle('final-step',n===3);
   summary();
   if(n===2){renderDateOptions();loadSlots();}
-  if(n===3){syncCustomerForm();(s.customerMode==='name'?$('customerName'):$('customerPhone')).focus({preventScroll:true});}
+  if(n===3){syncCustomerForm();$('customerPhone').focus({preventScroll:true});}
   if(innerWidth<=760)$('agendar').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
  }
  function renderDateOptions(){
@@ -136,25 +136,21 @@
   $('lookupStatus').dataset.state=state;
  }
  function syncCustomerForm(){
-  const returning=s.customerMode==='returning',nameOnly=s.customerMode==='name',ready=!returning||profileMatches();
+  const returning=s.customerMode==='returning',ready=!returning||profileMatches();
   $('newCustomer').classList.toggle('selected',s.customerMode==='new');
   $('newCustomer').setAttribute('aria-pressed',String(s.customerMode==='new'));
   $('returningCustomer').classList.toggle('selected',returning);
   $('returningCustomer').setAttribute('aria-pressed',String(returning));
-  $('nameOnly').checked=nameOnly;
-  $('phoneFields').hidden=nameOnly;
-  $('customerPhone').required=!nameOnly;
-  $('customerPhone').disabled=nameOnly;
+  $('customerPhone').required=true;
   $('findCustomer').hidden=!returning;
   $('findCustomer').disabled=s.lookupPending||!validPhone($('customerPhone').value);
   $('findCustomer').innerHTML=s.lookupPending?'Buscando…':U.icon('search')+' Buscar cadastro';
   $('customerDetails').hidden=!ready;
   $('customerName').required=ready;
   $('customerName').disabled=!ready;
-  $('optionalProfile').hidden=nameOnly;
-  $('customerBirth').disabled=nameOnly||!ready;
-  $('customerMarketing').disabled=nameOnly||!ready;
-  $('customerModeHint').textContent=nameOnly?'Sem WhatsApp, não há envio de confirmação. Guarde o comprovante da reserva.':returning?(profileMatches()?'Seus dados foram preenchidos. Confira o nome e confirme sua reserva.':'Digite o WhatsApp usado no cadastro e toque em Buscar cadastro.'):'Seu cadastro é salvo ao confirmar a reserva.';
+  $('customerBirth').disabled=!ready;
+  $('customerMarketing').disabled=!ready;
+  $('customerModeHint').textContent=returning?(profileMatches()?'Seus dados foram preenchidos. Confira o nome e confirme sua reserva.':'Digite o WhatsApp usado no cadastro e toque em Buscar cadastro.'):'Seu cadastro é salvo ao confirmar a reserva.';
   $('phoneHelp').textContent=returning?'Use o mesmo número que você informou em seu último agendamento.':'A confirmação será enviada para este número quando o WhatsApp da barbearia estiver conectado.';
   $('submitBooking').disabled=submitting||s.lookupPending||!ready;
  }
@@ -206,13 +202,13 @@
   e.preventDefault();if(submitting)return;error();
   if(!s.service||s.start==null){showStep(2);return;}
   if(s.customerMode==='returning'&&!profileMatches()){lookupStatus('Busque seu cadastro antes de confirmar.','error');$('customerPhone').focus();return;}
-  const name=$('customerName').value.trim(),phone=s.customerMode==='name'?'':$('customerPhone').value.trim();
+  const name=$('customerName').value.trim(),phone=$('customerPhone').value.trim();
   if(name.length<2){error('Informe seu nome, com pelo menos 2 letras.');$('customerName').focus();return;}
-  if(s.customerMode!=='name'&&!validPhone(phone)){error('Informe seu WhatsApp com DDD ou escolha agendar sem WhatsApp.');$('customerPhone').focus();return;}
+  if(!validPhone(phone)){error('Informe seu WhatsApp com DDD para confirmar a reserva.');$('customerPhone').focus();return;}
   submitting=true;syncCustomerForm();$('submitBooking').textContent='Reservando seu horário…';
   try{
    s.requestKey||=(crypto.randomUUID?crypto.randomUUID():'reserva-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-   const result=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,date:s.date,start_min:s.start,marketing_opt_in:s.customerMode!=='name'&&$('customerMarketing').checked,birth_date:s.customerMode==='name'?'':$('customerBirth').value,request_key:s.requestKey})});
+   const result=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,date:s.date,start_min:s.start,marketing_opt_in:$('customerMarketing').checked,birth_date:$('customerBirth').value,request_key:s.requestKey})});
    s.booking=result.booking;showConfirmation(result);s.requestKey=null;
   }catch(e){
    if(/ocupado|horário|funcionamento|data passada/i.test(e.message)){s.start=null;showStep(2);}
@@ -256,7 +252,6 @@
  $('newCustomer').onclick=()=>setCustomerMode('new');
  $('returningCustomer').onclick=()=>{setCustomerMode('returning');$('customerPhone').focus({preventScroll:true});};
  $('useNewCustomer').onclick=()=>{setCustomerMode('new');$('customerName').focus({preventScroll:true});};
- $('nameOnly').onchange=()=>setCustomerMode($('nameOnly').checked?'name':'new');
  $('customerPhone').addEventListener('input',phoneChanged);
  $('customerPhone').addEventListener('keydown',e=>{if(e.key==='Enter'&&s.customerMode==='returning'){e.preventDefault();if(!s.lookupPending)findCustomer();}});
  $('findCustomer').onclick=findCustomer;

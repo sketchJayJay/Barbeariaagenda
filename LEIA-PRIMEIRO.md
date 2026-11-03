@@ -1,6 +1,8 @@
-# Suprema — novo visual, versão 10
+# Suprema — WhatsApp obrigatório, versão 11
 
 O sistema continua em Node.js + PostgreSQL, pronto para o Coolify, na **porta 3000**.
+
+Na versão 11, a opção de agendar sem WhatsApp foi retirada. Novas reservas exigem nome e WhatsApp com DDD, tanto na tela quanto no servidor. Reservas antigas são mantidas. Leia [ATUALIZACAO-V11.md](ATUALIZACAO-V11.md).
 
 Esta atualização refaz a apresentação da Suprema em preto, grafite e dourado. A página de agendamento ganha uma entrada com foto e botão de reserva, cartões claros para os serviços, seleção de data com contraste maior e uma confirmação mais legível. O painel do barbeiro, o caixa e os acessos seguem o mesmo visual. A fonte Manrope está incluída no projeto, sem depender de um serviço externo de fontes. Leia também [ATUALIZACAO-V10.md](ATUALIZACAO-V10.md).
 
@@ -39,7 +41,7 @@ Este ZIP prepara a integração; a conta real ainda precisa ser conectada e o en
 - Os serviços e preços do arquivo original foram mantidos. O término do serviço deve caber no expediente, até `CLOSE_TIME`.
 - Horários simultâneos são protegidos por transações e travas no banco. Repetir uma confirmação com a mesma chave não cria outra reserva.
 - Concluir um atendimento lança a receita uma vez. Clicar de novo não recria uma receita que foi excluída do financeiro. Atendimentos concluídos ficam encerrados; correções de valor são feitas no caixa.
-- A consulta “Meus horários” usa o WhatsApp informado. Reservas só com nome devem ser consultadas com a barbearia.
+- A consulta “Meus horários” usa o WhatsApp informado. Reservas antigas feitas apenas com nome devem ser consultadas com a barbearia.
 
 ## 4. Instalar no celular
 
@@ -49,4 +51,4 @@ Use o endereço HTTPS do sistema. No Android, abra no Chrome e escolha “Adicio
 
 Use Node.js 22 ou superior (Dockerfile: Node.js 24). Execute `npm ci`, configure as variáveis e execute `npm start`. A validação desta versão usa uma base de testes isolada, sem acessar o banco do cliente. `npm test` executa as verificações do relógio da agenda, dos formatos e da seleção de canal do WhatsApp.
 
-A revisão verifica os caminhos de novo cliente, cliente cadastrado e reserva só com nome; busca sem resultado e respostas atrasadas; horários de hoje, datas futuras, encerramento do expediente e virada do dia; conflitos e repetição da confirmação; telas em 320, 360, 390, 768 e 1440 pixels; e navegação nos acessos, painel e caixa. A integração do WhatsApp foi preservada; o envio real depende da conexão da conta.
+A revisão da versão 11 verifica a remoção da opção, a exigência de WhatsApp na tela e no servidor e as reservas de clientes novos e cadastrados. Os testes locais de relógio e integração continuam disponíveis. O envio real depende da conexão da conta.

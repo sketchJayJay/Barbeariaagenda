@@ -1,6 +1,6 @@
 {
   "name": "barbearia-suprema-agendamentos",
-  "version": "10.0.0",
+  "version": "11.0.0",
   "description": "Agenda Suprema com novo visual preto, grafite e dourado, cadastro simplificado e agendamento para hoje",
   "main": "server.js",
   "scripts": {
