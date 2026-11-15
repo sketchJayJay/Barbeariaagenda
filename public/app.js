@@ -22,6 +22,18 @@
  function relativeDay(date){return date===s.config?.today?'Hoje':date===U.addDays(s.config?.today||date,1)?'Amanhã':'';}
  function dateLabel(date){const relative=relativeDay(date);return (relative?relative+' · ':'')+U.dateBR(date);}
  function time(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+ function dayHours(date){return s.config?.opening_hours?.days.find(day=>day.day===new Date(date+'T12:00:00Z').getUTCDay());}
+ function renderOpeningHours(){
+  const days=s.config?.opening_hours?.days;
+  if(!days){$('openingHours').textContent='Atendimento das '+s.config.open+' às '+s.config.close;return;}
+  const ordered=[1,2,3,4,5,6,0].map(day=>days.find(item=>item.day===day)),groups=[];
+  for(const day of ordered){
+   const previous=groups[groups.length-1];
+   if(previous&&previous.first.enabled===day.enabled&&(!day.enabled||(previous.first.open===day.open&&previous.first.close===day.close)))previous.last=day;
+   else groups.push({first:day,last:day});
+  }
+  $('openingHours').textContent=groups.map(({first,last})=>(first.label===last.label?first.label:first.label+' a '+last.label)+': '+(first.enabled?first.open+' às '+first.close:'fechado')).join('\n');
+ }
  function summary(){
   const service=s.service;
   $('summaryService').textContent=service?.label||'Escolha seu serviço';
@@ -68,6 +80,12 @@
   $('tomorrowDate').textContent=U.dateBR(tomorrow).slice(0,5);
   $('todayWeekday').textContent=new Date(today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'});
   $('tomorrowWeekday').textContent=new Date(tomorrow+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'});
+  for(const [id,date] of [['chooseToday',today],['chooseTomorrow',tomorrow]]){
+   const day=dayHours(date),closed=day&&!day.enabled;
+   $(id).classList.toggle('closed-day',Boolean(closed));
+   $(id).setAttribute('aria-label',(date===today?'Hoje':'Amanhã')+', '+U.dateBR(date)+(closed?', barbearia fechada':day?', atendimento a partir das '+day.open:''));
+   $(id).querySelector('.day-opening-status').textContent=closed?'Fechado':day?'A partir das '+day.open:'';
+  }
   const other=s.date!==today&&s.date!==tomorrow;
   for(const [id,selected] of [['chooseToday',s.date===today],['chooseTomorrow',s.date===tomorrow],['chooseOtherDate',other]]){
    $(id).classList.toggle('selected',selected);
@@ -79,7 +97,8 @@
   $('bookingDate').min=today;
   $('bookingDate').value=s.date;
   $('selectedDateLabel').textContent=(relativeDay(s.date)?relativeDay(s.date)+' · ':'')+U.dateLong(s.date);
-  $('sameDayHint').textContent=s.date===today?'Para hoje, aparecem apenas os horários que ainda não passaram.':'Os horários seguem o fuso de Brasília. Escolha uma opção abaixo.';
+  const day=dayHours(s.date);
+  $('sameDayHint').textContent=day&&!day.enabled?'A barbearia não atende nesse dia. Escolha outra data.':day?'Atendimento das '+day.open+' às '+day.close+'. '+(s.date===today?'Para hoje, aparecem apenas horários que ainda não passaram.':'Horário de Brasília.'):'Os horários seguem o fuso de Brasília.';
  }
  function setDate(date){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<s.config.today){error('Escolha hoje ou uma data futura.');return;}
@@ -97,6 +116,7 @@
   try{
    const result=await U.api('/api/slots?'+new URLSearchParams({date:s.date,service:s.service.key}));
    if(version!==slotsVersion)return;
+   if(result.opening_hours){s.config.opening_hours=result.opening_hours;renderOpeningHours();}
    if(result.today){s.config.today=result.today;s.config.min_date=result.today;$('customerBirth').max=result.today;}
    if(s.date<s.config.today){
     s.calendarOpen=false;setDate(s.config.today);
@@ -121,6 +141,11 @@
   $('slotsCount').textContent=s.slots.length?s.slots.length+' livres':'';
   $('nextAvailable').hidden=s.slots.length>0;
   if(!s.slots.length){
+   const day=dayHours(s.date);
+   if(day&&!day.enabled){
+    $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('calendar')+'<h4>A barbearia está fechada nessa data.</h4><p>Escolha outro dia ou procure o próximo dia com horário livre.</p></div>';
+    return;
+   }
    $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('clock')+'<h4>'+(today?'Hoje não há mais horários livres.':'Não há horários livres nessa data.')+'</h4><p>'+(today?'Você pode escolher amanhã ou outra data no calendário.':'Escolha outro dia para encontrar um horário.')+'</p>'+(today?'<button type="button" class="btn primary" id="goTomorrow">Ver horários de amanhã '+U.icon('arrow')+'</button>':'')+'</div>';
    return;
   }
@@ -293,7 +318,7 @@
    const config=await U.api('/api/services');
    s.config=config;s.services=config.services;s.date=config.today;
    $('bookingDate').min=config.today;$('bookingDate').value=s.date;$('customerBirth').max=config.today;
-   $('openingHours').textContent='Atendimento das '+config.open+' às '+config.close;
+   renderOpeningHours();
    $('contactBarber').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Gostaria de falar com a Barbearia Suprema.');
    renderServices();renderDateOptions();syncCustomerForm();summary();
    $('nextStep').innerHTML='Escolher dia e horário '+U.icon('arrow');

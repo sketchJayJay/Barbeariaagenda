@@ -1,4 +1,6 @@
-# Suprema — WhatsApp obrigatório, versão 11
+# Suprema — Horários de atendimento, versão 12
+
+A versão 12 bloqueia novas reservas aos domingos e libera a segunda-feira a partir das 13h. O administrador pode alterar os dias de atendimento, a abertura e o encerramento em **Horários**. As mudanças ficam gravadas no banco e não excluem agendamentos existentes. Leia [ATUALIZACAO-V12.md](ATUALIZACAO-V12.md).
 
 O sistema continua em Node.js + PostgreSQL, pronto para o Coolify, na **porta 3000**.
 
@@ -38,7 +40,7 @@ Este ZIP prepara a integração; a conta real ainda precisa ser conectada e o en
 - `/finance`: acesso independente ao caixa, consulta diária/semanal/mensal, lançamentos com data própria e exclusão.
 - `/admin/login` e `/finance/login`: mantêm as senhas de ambiente.
 - Reservas online ficam liberadas **a partir de hoje**. Para hoje, somente horários que ainda não começaram aparecem; o servidor também valida essa regra na confirmação. A referência é o fuso de São Paulo.
-- Os serviços e preços do arquivo original foram mantidos. O término do serviço deve caber no expediente, até `CLOSE_TIME`.
+- Os serviços e preços do arquivo original foram mantidos. O término do serviço deve caber no expediente salvo para o dia da semana em Administrador → Horários.
 - Horários simultâneos são protegidos por transações e travas no banco. Repetir uma confirmação com a mesma chave não cria outra reserva.
 - Concluir um atendimento lança a receita uma vez. Clicar de novo não recria uma receita que foi excluída do financeiro. Atendimentos concluídos ficam encerrados; correções de valor são feitas no caixa.
 - A consulta “Meus horários” usa o WhatsApp informado. Reservas antigas feitas apenas com nome devem ser consultadas com a barbearia.

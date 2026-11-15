@@ -1,9 +1,51 @@
 (() => {
- const U=Suprema,$=id=>document.getElementById(id),s={bookings:[],customers:[],filter:'all',panel:'agenda',wa:null};
+ const U=Suprema,$=id=>document.getElementById(id),s={bookings:[],customers:[],filter:'all',panel:'agenda',wa:null,hours:null,hoursDirty:false,hoursSaving:false};
  const labels={active:'A atender',done:'Concluído',cancelled:'Cancelado',pending:'Na fila',sending:'Enviando',accepted:'Aceito pela integração',manual:'Sem conexão',no_phone:'Sem telefone',legacy:'Registro anterior',failed:'Falha no envio'};
  const badge=st=>`<span class="status-badge ${U.escape(st)}">${labels[st]||U.escape(st)}</span>`;
  const safe=fn=>async(...args)=>{try{await fn(...args);}catch(e){U.toast(e.message,true);}};
- function panel(){const name=location.hash.slice(1)||'agenda';s.panel=['agenda','financeiro','clientes','whatsapp'].includes(name)?name:'agenda';document.querySelectorAll('.app-panel').forEach(e=>e.hidden=e.id!==`panel-${s.panel}`);document.querySelectorAll('[data-panel]').forEach(e=>e.classList.toggle('active',e.dataset.panel===s.panel));$('currentPage').textContent={agenda:'Agenda',financeiro:'Financeiro',clientes:'Clientes',whatsapp:'WhatsApp'}[s.panel];({agenda:loadBookings,financeiro:loadFinance,clientes:loadCustomers,whatsapp:loadWhatsApp}[s.panel])().catch(e=>U.toast(e.message,true));}
+ function panel(){const name=location.hash.slice(1)||'agenda';s.panel=['agenda','financeiro','clientes','horarios','whatsapp'].includes(name)?name:'agenda';document.querySelectorAll('.app-panel').forEach(e=>e.hidden=e.id!==`panel-${s.panel}`);document.querySelectorAll('[data-panel]').forEach(e=>e.classList.toggle('active',e.dataset.panel===s.panel));$('currentPage').textContent={agenda:'Agenda',financeiro:'Financeiro',clientes:'Clientes',horarios:'Horários',whatsapp:'WhatsApp'}[s.panel];({agenda:loadBookings,financeiro:loadFinance,clientes:loadCustomers,horarios:loadHours,whatsapp:loadWhatsApp}[s.panel])().catch(e=>U.toast(e.message,true));}
+ function hoursMessage(message='',error=false){$('hoursMessage').hidden=!message;$('hoursMessage').textContent=message;$('hoursMessage').classList.toggle('error',error);}
+ function syncHoursRow(row){
+  const enabled=row.querySelector('[data-hours-enabled]').checked;
+  row.classList.toggle('is-closed',!enabled);
+  row.querySelector('[data-hours-state]').textContent=enabled?'Aberto para reservas':'Fechado';
+  row.querySelectorAll('input[type=time]').forEach(input=>input.disabled=!enabled);
+ }
+ function renderHours(){
+  $('weeklyHours').innerHTML=[1,2,3,4,5,6,0].map(index=>{
+   const day=s.hours.days.find(item=>item.day===index);
+   return `<div class="hours-row ${day.enabled?'':'is-closed'}" data-hours-day="${day.day}"><div class="hours-day"><input type="checkbox" class="hours-toggle" id="hoursEnabled${day.day}" data-hours-enabled ${day.enabled?'checked':''} aria-label="Atender: ${U.escape(day.label)}"><label for="hoursEnabled${day.day}"><strong>${U.escape(day.label)}</strong><span class="hours-state" data-hours-state>${day.enabled?'Aberto para reservas':'Fechado'}</span></label></div><div class="field"><label for="hoursOpen${day.day}">Abertura</label><input id="hoursOpen${day.day}" type="time" step="60" data-hours-open value="${U.escape(day.open)}" ${day.enabled?'':'disabled'} required aria-label="Abertura: ${U.escape(day.label)}"></div><div class="field"><label for="hoursClose${day.day}">Encerramento</label><input id="hoursClose${day.day}" type="time" step="60" data-hours-close value="${U.escape(day.close)}" ${day.enabled?'':'disabled'} required aria-label="Encerramento: ${U.escape(day.label)}"></div></div>`;
+  }).join('');
+  $('saveHours').disabled=false;
+ }
+ async function loadHours(){
+  if(s.hoursSaving)return;
+  if(s.hoursDirty)return;
+  $('reloadHours').disabled=true;
+  try{
+   const result=await U.api('/api/admin/opening-hours');
+   s.hours=result.opening_hours;renderHours();hoursMessage();
+  }catch(error){hoursMessage(error.message,true);}
+  finally{$('reloadHours').disabled=false;}
+ }
+ async function saveHours(event){
+  event.preventDefault();if(s.hoursSaving||!s.hours)return;
+  const days=[...document.querySelectorAll('[data-hours-day]')].map(row=>({day:Number(row.dataset.hoursDay),enabled:row.querySelector('[data-hours-enabled]').checked,open:row.querySelector('[data-hours-open]').value,close:row.querySelector('[data-hours-close]').value}));
+  for(const day of days){
+   if(!day.open||!day.close||day.open>=day.close){hoursMessage(s.hours.days.find(item=>item.day===day.day).label+': o encerramento precisa ser depois da abertura.',true);return;}
+  }
+  s.hoursSaving=true;$('saveHours').disabled=true;$('reloadHours').disabled=true;hoursMessage('Salvando os horários…');
+  $('weeklyHours').querySelectorAll('input').forEach(input=>input.disabled=true);
+  try{
+   const result=await U.api('/api/admin/opening-hours',{method:'PUT',body:JSON.stringify({days})});
+   s.hours=result.opening_hours;s.hoursDirty=false;renderHours();
+   hoursMessage('Horários salvos. As novas reservas já seguem esse expediente.');U.toast('Horários de atendimento atualizados.');
+  }catch(error){hoursMessage(error.message,true);}
+  finally{s.hoursSaving=false;$('saveHours').disabled=false;$('reloadHours').disabled=false;$('weeklyHours').querySelectorAll('[data-hours-enabled]').forEach(input=>input.disabled=false);$('weeklyHours').querySelectorAll('[data-hours-day]').forEach(syncHoursRow);}
+ }
+ $('weeklyHours').addEventListener('input',event=>{const row=event.target.closest('[data-hours-day]');if(!row||s.hoursSaving)return;syncHoursRow(row);s.hoursDirty=true;hoursMessage('Alterações pendentes. Toque em Salvar horários para aplicar.');});
+ $('hoursForm').onsubmit=saveHours;
+ $('reloadHours').onclick=()=>{if(s.hoursDirty){hoursMessage('Salve suas alterações antes de atualizar os horários.',true);return;}loadHours();};
  async function loadBookings(){const date=$('admDate').value;if(!date)return;const j=await U.api(`/api/admin/bookings?date=${date}`);if(date!==$('admDate').value)return;s.bookings=j.bookings||[];const active=s.bookings.filter(v=>v.status==='active'),done=s.bookings.filter(v=>v.status==='done');$('metricBookings').textContent=s.bookings.length;$('metricActive').textContent=active.length;$('metricDone').textContent=done.length;$('metricRevenue').textContent=U.money([...active,...done].reduce((v,b)=>v+Number(b.price_reais),0));$('agendaSubtitle').textContent=U.dateLong(date).replace(/^./,c=>c.toUpperCase());renderBookings();}
  function renderBookings(){const search=$('bookingSearch').value.toLocaleLowerCase('pt-BR');const rows=s.bookings.filter(b=>(s.filter==='all'||b.status===s.filter)&&`${b.name} ${b.service_label} ${b.ticket} ${b.phone}`.toLocaleLowerCase('pt-BR').includes(search));$('bookingList').innerHTML=rows.length?rows.map(b=>{const number=String(b.phone||'').replace(/\D/g,''),to=/^55\d{10,11}$/.test(number)?number:/^\d{10,11}$/.test(number)?'55'+number:'';const message=`Olá, ${b.name}! Seu horário na Barbearia Suprema está reservado.\n${b.service_label}\n${U.dateBR(b.date)} às ${b.start}\nReserva: ${b.ticket}`;return `<article class="appointment"><div class="appointment-time"><strong>${U.escape(b.start)}</strong><small>até ${U.escape(b.end)}</small></div><div class="appointment-info"><h3>${U.escape(b.name)} ${badge(b.status)}</h3><p>${U.escape(b.service_label)} · ${b.duration_min} min</p><small>${U.escape(b.ticket)}${b.phone?' · '+U.escape(b.phone):' · Sem telefone'}</small></div><div class="appointment-side"><strong class="appointment-price">${U.money(b.price_reais)}</strong><div class="appointment-actions">${to?`<a class="btn secondary small" target="_blank" rel="noopener" href="https://wa.me/${to}?text=${encodeURIComponent(message)}">${U.icon('whatsapp')} WhatsApp</a>`:''}${b.status==='active'?`<button class="btn primary small" data-status="done" data-id="${b.id}">${U.icon('check')} Concluir</button><button class="btn secondary small" data-status="cancelled" data-id="${b.id}">Cancelar</button>`:b.status==='cancelled'?`<button class="btn secondary small" data-status="active" data-id="${b.id}">Reativar</button>`:''}</div></div></article>`;}).join(''):`<div class="empty-state">${U.icon('calendar')}<h3>${search||s.filter!=='all'?'Nenhum resultado encontrado.':'Um dia com espaço para novos visuais.'}</h3><p>${search||s.filter!=='all'?'Tente outra busca ou filtro.':'Os agendamentos desta data vão aparecer aqui.'}</p></div>`;}
  async function changeStatus(btn){const status=btn.dataset.status,b=s.bookings.find(v=>v.id===Number(btn.dataset.id));if(!b)return;const prompt=status==='done'?`Concluir o atendimento de ${b.name}? Uma entrada de ${U.money(b.price_reais)} será lançada no financeiro.`:status==='cancelled'?`Cancelar a reserva de ${b.name} às ${b.start}? O horário ficará livre.`:`Reativar a reserva de ${b.name}?`;if(!confirm(prompt))return;btn.disabled=true;try{await U.api(`/api/admin/bookings/${b.id}`,{method:'PATCH',body:JSON.stringify({status})});U.toast(status==='done'?'Atendimento concluído e entrada registrada.':status==='cancelled'?'Reserva cancelada.':'Reserva reativada.');await loadBookings();}finally{btn.disabled=false;}}

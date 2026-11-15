@@ -4,10 +4,13 @@ const crypto = require("crypto");
 const { Pool } = require("pg");
 const { createWhatsApp } = require("./lib/whatsapp");
 const { bookingClock, isFutureStart } = require("./lib/booking-time");
+const { createOpeningHours, validateHours, hoursForDate, bookingHoursError, availableSlots } = require('./lib/opening-hours');
 let whatsapp;
+let openingHours;
 
 const app = express();
 
+app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -403,7 +406,7 @@ async function addFinanceFromBooking(client, bookingId) {
 app.get("/api/health", async (req, res) => {
   try {
     const r = await getPool().query("SELECT 1 AS ok");
-    res.json({ ok: true, version: "11.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN) });
+    res.json({ ok: true, version: "12.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN), opening_hours: await openingHours.get() });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -413,9 +416,11 @@ app.get("/api/services", async (req, res, next) => {
   try {
     const config = await whatsapp.config();
     const clock = bookingClock();
+    const hours = await openingHours.get();
     res.json({ok:true, owner_whatsapp:config.owner_whatsapp,
       notification_mode:config.enabled ? 'automatic' : 'manual', notification_target:'customer', min_date:clock.today,
       today:clock.today, current_minute:clock.minute, open:toHHMM(OPEN_MIN),close:toHHMM(CLOSE_MIN),
+      opening_hours:hours, slot_step_min:SLOT_STEP,
       services:SERVICES.map(s=>({...s,label:s.label}))});
   } catch(e) { next(e); }
 });
@@ -512,9 +517,11 @@ app.get("/api/slots", async (req, res) => {
     const svc = SERVICES.find(s => s.key === serviceKey);
 
     if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida." });
-    const clock = bookingClock();
-    if (date < clock.today) return res.json({ ok: true, date, today:clock.today, min_date:clock.today, slots: [] });
     if (!svc) return res.status(400).json({ ok: false, error: "service inválido" });
+    const hours = await openingHours.get();
+    const day = hoursForDate(hours, date);
+    const clock = bookingClock();
+    if (date < clock.today || !day.enabled) return res.json({ ok: true, date, today:clock.today, min_date:clock.today, current_minute:clock.minute, day_hours:day, opening_hours:hours, slots: [] });
 
     const { rows } = await getPool().query(
       `SELECT start_min, end_min FROM bookings WHERE date=$1 AND status IN ('active','done') ORDER BY start_min`,
@@ -525,13 +532,8 @@ app.get("/api/slots", async (req, res) => {
       .map(r => ({ start: Number(r.start_min), end: Number(r.end_min) }));
 
     const currentClock = bookingClock();
-    const slots = [];
-    for (let start = OPEN_MIN; start <= CLOSE_MIN; start += SLOT_STEP) {
-      const end = start + svc.duration_min;
-      const conflict = end > CLOSE_MIN || busy.some(b => start < b.end && end > b.start);
-      if (!conflict && isFutureStart(date, start, currentClock)) slots.push({ value: start, label: toHHMM(start) });
-    }
-    res.json({ ok: true, date, today:currentClock.today, min_date:currentClock.today, current_minute:currentClock.minute, slots });
+    const slots = availableSlots(hours, date, svc.duration_min, SLOT_STEP, busy, currentClock);
+    res.json({ ok: true, date, today:currentClock.today, min_date:currentClock.today, current_minute:currentClock.minute, day_hours:day, opening_hours:hours, slots });
   } catch (e) {
     console.error("slots error:", e);
     res.status(500).json({ ok: false, error: "db_error" });
@@ -555,11 +557,10 @@ app.post("/api/bookings", async (req, res) => {
   if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida" });
   if (date < minAllowedBookingDateISO()) return res.status(400).json({ ok: false, error: "Não é possível agendar para uma data passada." });
   if (!svc) return res.status(400).json({ ok: false, error: "Serviço inválido" });
-  if (!Number.isInteger(startMin) || req.body.start_min === "" || req.body.start_min == null || (startMin - OPEN_MIN) % SLOT_STEP !== 0) return res.status(400).json({ ok: false, error: "Horário inválido" });
+  if (!Number.isInteger(startMin) || req.body.start_min === "" || req.body.start_min == null) return res.status(400).json({ ok: false, error: "Horário inválido" });
   if (birthDate && (!parseISODate(birthDate) || birthDate > formatISODateLocal(nowInSaoPaulo()))) return res.status(400).json({ ok: false, error: "Data de nascimento inválida" });
 
   const endMin = startMin + svc.duration_min;
-  if (startMin < OPEN_MIN || endMin > CLOSE_MIN) return res.status(400).json({ ok: false, error: "Fora do horário de funcionamento" });
 
   const ticket = genTicket();
   const priceCents = Math.round(Number(svc.price_reais) * 100);
@@ -577,6 +578,13 @@ app.post("/api/bookings", async (req, res) => {
         await client.query('COMMIT');
         return res.json({ok:true,booking:{...r,start:toHHMM(r.start_min),end:toHHMM(r.end_min),price_reais:Number(r.price_cents)/100},notification:notice.rows[0]||{status:'manual'}});
       }
+    }
+    // Lê o expediente atual sob trava, inclusive quando o cliente deixou a página aberta.
+    await openingHours.lockForBooking(client);
+    const hoursError = bookingHoursError(await openingHours.get(client), date, startMin, svc.duration_min, SLOT_STEP);
+    if (hoursError) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, ...hoursError });
     }
     // Serializa reservas do mesmo cliente e do mesmo dia, inclusive entre réplicas.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['customer:'+(phone ? cleanPhone(phone) : name.toLowerCase())]);
@@ -765,6 +773,19 @@ app.post("/api/finance/login", (req, res) => {
 });
 
 // ---- Admin API ----
+app.get('/api/admin/opening-hours', adminAuth, async (req, res, next) => {
+  try { res.json({ ok: true, opening_hours: await openingHours.get(), slot_step_min: SLOT_STEP }); }
+  catch (error) { next(error); }
+});
+
+app.put('/api/admin/opening-hours', adminAuth, async (req, res, next) => {
+  let hours;
+  try { hours = validateHours(req.body); }
+  catch (error) { return res.status(400).json({ ok: false, error: error.message }); }
+  try { res.json({ ok: true, opening_hours: await openingHours.save(hours) }); }
+  catch (error) { next(error); }
+});
+
 app.get("/api/admin/bookings", adminAuth, async (req, res) => {
   const date = String(req.query.date || "");
   if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "date inválida" });
@@ -804,6 +825,7 @@ app.patch("/api/admin/bookings/:id", adminAuth, async (req, res, next) => {
     const b=found.rows[0];
     if (!b) { await client.query('ROLLBACK');return res.status(404).json({ok:false,error:'Agendamento não encontrado.'}); }
     // Use a mesma ordem de travas da criação para evitar colisões e deadlocks.
+    await openingHours.lockForBooking(client);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['customer:'+(b.phone ? cleanPhone(b.phone) : b.name.toLowerCase())]);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['day:'+b.date]);
     const locked=await client.query('SELECT * FROM bookings WHERE id=$1 FOR UPDATE',[id]);
@@ -811,6 +833,8 @@ app.patch("/api/admin/bookings/:id", adminAuth, async (req, res, next) => {
     if (current.status===status) { await client.query('COMMIT'); return res.json({ok:true}); }
     if (current.status==='done') { await client.query('ROLLBACK');return res.status(409).json({ok:false,error:'Atendimento concluído. Ajuste o lançamento no financeiro, se necessário.'}); }
     if (status==='active') {
+      const hoursError=bookingHoursError(await openingHours.get(client), b.date, Number(b.start_min), Number(b.end_min)-Number(b.start_min), SLOT_STEP);
+      if (hoursError) { await client.query('ROLLBACK');return res.status(400).json({ok:false,...hoursError}); }
       const conflict=await client.query(`SELECT 1 FROM bookings WHERE date=$1 AND status IN ('active','done') AND id<>$2 AND $3<end_min AND $4>start_min LIMIT 1`,[b.date,id,b.start_min,b.end_min]);
       if (conflict.rowCount) { await client.query('ROLLBACK');return res.status(409).json({ok:false,error:'Este horário já está ocupado. Não foi possível reativar.'}); }
     }
@@ -1038,12 +1062,14 @@ app.get("*", (req, res) => {
     await initDb();
     whatsapp=createWhatsApp(getPool());
     await whatsapp.init();
+    openingHours=createOpeningHours(getPool(), {open:toHHMM(OPEN_MIN), close:toHHMM(CLOSE_MIN)});
+    await openingHours.init();
     whatsapp.start();
     app.listen(PORT, () => {
       console.log(`Server running on ${PORT}`);
       console.log(`OWNER_WHATSAPP=${OWNER_WHATSAPP}`);
       console.log("Integração WhatsApp: consulte o painel /admin#whatsapp");
-      console.log(`Agenda: ${toHHMM(OPEN_MIN)} até ${toHHMM(CLOSE_MIN)} / passo ${SLOT_STEP}min`);
+      console.log(`Agenda: horários por dia da semana em /admin#horarios / passo ${SLOT_STEP}min`);
     });
   } catch (e) {
     console.error("FALHA AO INICIAR:", e.message);

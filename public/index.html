@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d0d0f"><meta name="description" content="Seu próximo corte na Barbearia Suprema. Veja referências dos serviços e reserve seu horário online."><title>Suprema · Reserve seu horário</title><link rel="icon" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/assets/icon-192.png"><link rel="stylesheet" href="/styles.css?v=10"><link rel="stylesheet" href="/servicos.css?v=10"><link rel="stylesheet" href="/agendamento.css?v=10"><script src="/ui.js?v=7" defer></script><script src="/app.js?v=11" defer></script><link rel="stylesheet" href="/visual.css?v=10"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d0d0f"><meta name="description" content="Seu próximo corte na Barbearia Suprema. Veja referências dos serviços e reserve seu horário online."><title>Suprema · Reserve seu horário</title><link rel="icon" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/assets/icon-192.png"><link rel="stylesheet" href="/styles.css?v=10"><link rel="stylesheet" href="/servicos.css?v=10"><link rel="stylesheet" href="/agendamento.css?v=10"><script src="/ui.js?v=7" defer></script><script src="/app.js?v=12" defer></script><link rel="stylesheet" href="/visual.css?v=10"><link rel="stylesheet" href="/horarios.css?v=12"></head>
 <body class="booking-page">
 <header class="site-header"><a class="wordmark" href="/" aria-label="Suprema, início"><img src="/assets/logo.jpeg" alt="Logo Barbearia Suprema"><span>SUPREMA<small>BARBEARIA · PETERSON CHAIBEN</small></span></a><nav class="top-nav"><a class="active" href="#agendar">Agendar</a><button class="nav-link" id="openMyBookings">Meus horários</button><a class="owner-access" href="/admin"><span data-icon="user"></span><span>Sou barbeiro</span></a></nav></header>
 <main class="public-main">
@@ -14,8 +14,8 @@
 <section class="wizard-step" id="step2" hidden>
   <div class="step-heading"><h3>Qual dia fica melhor?</h3><p id="bookingRule">Hoje, amanhã ou outra data. Você escolhe.</p></div>
   <div class="date-choices" role="group" aria-label="Escolha o dia do atendimento">
-    <button type="button" class="date-choice" id="chooseToday" aria-pressed="false"><span>Hoje</span><strong id="todayDate">—</strong><small id="todayWeekday"></small></button>
-    <button type="button" class="date-choice" id="chooseTomorrow" aria-pressed="false"><span>Amanhã</span><strong id="tomorrowDate">—</strong><small id="tomorrowWeekday"></small></button>
+    <button type="button" class="date-choice" id="chooseToday" aria-pressed="false"><span>Hoje</span><strong id="todayDate">—</strong><small id="todayWeekday"></small><small class="day-opening-status"></small></button>
+    <button type="button" class="date-choice" id="chooseTomorrow" aria-pressed="false"><span>Amanhã</span><strong id="tomorrowDate">—</strong><small id="tomorrowWeekday"></small><small class="day-opening-status"></small></button>
     <button type="button" class="date-choice" id="chooseOtherDate" aria-pressed="false" aria-controls="datePickerPanel" aria-expanded="false"><span>Outra data</span><i data-icon="calendar"></i><small id="otherDateLabel">Abrir calendário</small></button>
   </div>
   <div id="datePickerPanel" class="date-picker-panel" hidden><label for="bookingDate">Escolha a data no calendário</label><input type="date" id="bookingDate" required><p>Você pode voltar para hoje ou amanhã pelos botões acima.</p></div>

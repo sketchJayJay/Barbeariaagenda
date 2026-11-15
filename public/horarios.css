@@ -1,0 +1,32 @@
+/* Expediente semanal no painel e avisos na página de reservas. */
+.weekly-hours { display: grid; gap: 12px; }
+.hours-row { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(120px, 180px) minmax(120px, 180px); align-items: center; gap: 18px; padding: 18px; border: 1px solid #38383e; border-radius: 12px; background: #151518; }
+.hours-row.is-closed { background: #111113; border-style: dashed; }
+.hours-day { display: flex; align-items: center; gap: 13px; }
+.hours-day label { display: flex; flex-direction: column; gap: 5px; cursor: pointer; }
+.hours-day strong { font-size: 14px; }
+.hours-state { color: #cbb58c; font-size: 11px; }
+.is-closed .hours-state { color: #a5a5ac; }
+.hours-toggle { width: 21px !important; height: 21px !important; min-height: 21px !important; cursor: pointer; }
+.hours-row .field { margin: 0; min-width: 0; }
+.hours-row input[type=time] { min-width: 0; width: 100%; font-size: 16px; }
+.hours-row input:disabled { opacity: .45; }
+.hours-actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 24px; padding-top: 22px; border-top: 1px solid #38383e; }
+.hours-actions p { flex: 1; min-width: 200px; color: #b6b6bd; font-size: 12px; }
+.hours-message { padding: 13px 16px; margin-bottom: 18px; border-radius: 8px; border: 1px solid #8f774e; color: #e6cfaa; background: #d7b77a0d; }
+.hours-message.error { border-color: #ac7956; color: #f2d0b4; }
+.hours-loading { padding: 20px 0; }
+.booking-page #openingHours { white-space: pre-line; line-height: 1.9; }
+.booking-page .opening-hours { align-items: flex-start; }
+.booking-page .opening-hours > i { margin-top: 4px; }
+.booking-page .date-choice .day-opening-status { font-size: 10px; font-weight: 600; color: #d7b77a; }
+.booking-page .date-choice.closed-day .day-opening-status { color: #c2a197; }
+@media (max-width: 760px) {
+  .hours-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 15px 12px; padding: 16px 13px; }
+  .hours-day { grid-column: 1 / -1; padding-bottom: 12px; border-bottom: 1px solid #38383e; }
+  .hours-row .field label { font-size: 11px; }
+  .hours-actions { gap: 12px; }
+  .hours-actions .btn { width: 100%; }
+  .hours-actions p { font-size: 11px; }
+  .booking-page .date-choice .day-opening-status { font-size: 8px; }
+}
