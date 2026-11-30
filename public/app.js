@@ -33,7 +33,7 @@
   return groups.map(({first,last})=>(first.label===last.label?first.label:first.label+' a '+last.label)+': '+(first.enabled?first.open+' às '+first.close:'fechado')).join('\n');
  }
  function renderBarbers(){
-  $('barberGrid').innerHTML=s.barbers.map(barber=>`<button type="button" class="barber-option ${s.barber?.id===barber.id?'selected':''}" data-barber="${U.escape(barber.id)}" aria-pressed="${s.barber?.id===barber.id}"><span class="barber-avatar" aria-hidden="true">${U.escape(barber.name.split(' ').map(word=>word[0]).slice(0,2).join(''))}</span><span class="barber-choice-info"><strong>${U.escape(barber.name)}</strong><small>${U.escape(barber.role)}</small><span>${U.escape(scheduleText(barber.opening_hours))}</span></span><span class="barber-choice-check" aria-hidden="true">${U.icon('check')}</span></button>`).join('');
+  $('barberGrid').innerHTML=s.barbers.map(barber=>`<button type="button" class="barber-option ${s.barber?.id===barber.id?'selected':''}" data-barber="${U.escape(barber.id)}" aria-pressed="${s.barber?.id===barber.id}"><span class="barber-avatar" aria-hidden="true">${U.escape(barber.name.split(' ').map(word=>word[0]).slice(0,2).join(''))}</span><span class="barber-choice-info"><strong>${U.escape(barber.name)}</strong></span><span class="barber-choice-check" aria-hidden="true">${U.icon('check')}</span></button>`).join('');
  }
  function renderOpeningHours(){
   $('openingHours').textContent=s.barber?s.barber.name+'\n'+scheduleText(s.barber.opening_hours):'Escolha o barbeiro para ver os dias e horários de atendimento.';

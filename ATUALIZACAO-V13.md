@@ -1,4 +1,6 @@
-# Atualização 13 — Barbeiros e preços
+# Atualização 13.1 — Barbeiros e preços
+
+Na revisão 13.1, a seleção mostra apenas o título **Barbeiros** e os nomes **Peterson Portes** e **David Damasceno**. Os cartões usam fundo claro com nomes escuros, e o barbeiro selecionado fica destacado em fundo escuro com texto claro. O expediente continua disponível na etapa de escolha do horário.
 
 ## Tabela atualizada
 
@@ -21,7 +23,7 @@ Abaixo dos serviços, o cliente encontra **“Agende seu nevou pelo Whatsapp!☃
 
 O cliente escolhe o profissional e o serviço antes de consultar os horários:
 
-- **Peterson Portes**, proprietário. Mantém os dias e os horários que já estavam configurados na versão anterior. Na configuração inicial, domingo fechado e segunda a partir das 13h.
+- **Peterson Portes**, barbeiro. Mantém os dias e os horários que já estavam configurados na versão anterior. Na configuração inicial, domingo fechado e segunda a partir das 13h.
 - **David Damasceno**, disponível inicialmente de **quarta a sábado, das 17h às 21h**.
 
 As agendas são independentes. Peterson e David podem atender pessoas diferentes no mesmo horário; o sistema impede sobreposição de atendimentos para o mesmo barbeiro. O serviço inteiro precisa terminar dentro do expediente do profissional escolhido.
@@ -47,7 +49,7 @@ Os padrões de preços e a agenda do David são gravados uma única vez. Depois,
 1. Envie os arquivos deste pacote para o mesmo repositório da agenda. Inclua as pastas completas `lib`, `public` e `tests`, além de `server.js`, `package.json`, `package-lock.json` e `Dockerfile`.
 2. Mantenha a mesma `DATABASE_URL`, o volume do PostgreSQL, as senhas e as variáveis do WhatsApp. Não é necessário cadastrar novas variáveis.
 3. Faça **Redeploy** da aplicação da agenda. A porta continua **3000**.
-4. Confira a versão **13.0.0** em `/api/health` e recarregue as telas da agenda e do administrador.
+4. Confira a versão **13.1.0** em `/api/health` e recarregue as telas da agenda e do administrador.
 5. Confira os preços e o expediente em **Preços** e **Horários**.
 
 Este pacote contém o código da aplicação, sem os dados do banco de produção. Os testes de migração, reserva e persistência foram executados em uma base isolada.

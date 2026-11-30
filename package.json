@@ -1,6 +1,6 @@
 {
   "name": "barbearia-suprema-agendamentos",
-  "version": "13.0.0",
+  "version": "13.1.0",
   "description": "Agenda Suprema com dois barbeiros, preços editáveis e expediente individual",
   "main": "server.js",
   "scripts": {

@@ -1,17 +1,18 @@
 /* Escolha do profissional, tabela de preços e contato para nevou. */
-.barber-choice-section { margin-bottom: 30px; padding-bottom: 26px; border-bottom: 1px solid #3c3c40; }
-.barber-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.barber-option { position: relative; display: flex; align-items: flex-start; gap: 11px; padding: 17px 14px; min-width: 0; border: 1px solid #4b4b50; border-radius: 11px; text-align: left; background: #151518; color: #f4f1eb; }
-.barber-option:hover { border-color: #a58b61; }
-.barber-option.selected { border-color: #d7b885; background: #d7b8850d; box-shadow: inset 0 0 0 1px #d7b885; }
-.barber-avatar { flex-shrink: 0; display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid #7b6848; border-radius: 50%; color: #e5cba0; font-size: 11px; font-weight: 700; }
-.barber-choice-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.barber-choice-info strong { font-size: 13px; font-weight: 700; padding-right: 6px; }
-.barber-choice-info small { color: #d7b885; font-size: 10px; }
-.barber-choice-info > span { white-space: pre-line; font-size: 10px; line-height: 1.8; color: #bfbab2; margin-top: 5px; }
-.barber-choice-check { position: absolute; right: 7px; top: 7px; color: #d7b885; opacity: 0; }
-.barber-choice-check .icon { width: 13px; height: 13px; }
-.selected .barber-choice-check { opacity: 1; }
+.booking-card .barber-choice-section { margin-bottom: 30px; padding-bottom: 26px; border-bottom: 1px solid #d8d1c7; }
+.booking-card .barber-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.booking-card .barber-option { position: relative; display: flex; align-items: center; gap: 14px; min-height: 98px; padding: 20px; min-width: 0; border: 1px solid #b8ab96; border-radius: 11px; text-align: left; background: #fffdf9; color: #25211d; opacity: 1; box-shadow: 0 3px 10px #352b1b08; }
+.booking-card .barber-option:hover { border-color: #8b632c; background: #f5ebdc; }
+.booking-card .barber-option.selected { border-color: #916832; background: #29231d; color: #fffaf1; box-shadow: 0 0 0 1px #916832; }
+.booking-card .barber-avatar { flex-shrink: 0; display: grid; place-items: center; width: 43px; height: 43px; border: 1px solid #bfa982; border-radius: 50%; background: #f0e4d1; color: #5a4022; font-size: 13px; font-weight: 800; }
+.booking-card .barber-choice-info { display: flex; align-items: center; min-width: 0; }
+.booking-card .barber-choice-info strong { color: #25211d; font-size: 17px; line-height: 1.45; font-weight: 800; padding-right: 10px; }
+.booking-card .barber-option.selected .barber-choice-info strong { color: #fffaf1; }
+.booking-card .barber-option.selected .barber-avatar { background: #e8cc9c; border-color: #e8cc9c; color: #302214; }
+.booking-card .barber-choice-check { position: absolute; right: 9px; top: 9px; color: #e8cc9c; opacity: 0; }
+.booking-card .barber-choice-check .icon { width: 15px; height: 15px; }
+.booking-card .barber-option.selected .barber-choice-check { opacity: 1; }
+.booking-card .receipt-barber { color: #67533b; }
 .nevou-whatsapp { display: flex; align-items: center; gap: 13px; padding: 19px 17px; margin-top: 18px; border: 1px solid #7c6a4c; border-radius: 11px; background: linear-gradient(110deg,#393024,#1c1b1d); color: #f0d8b4; transition: border-color .15s; }
 .nevou-whatsapp:hover { border-color: #d7b885; }
 .nevou-whatsapp span { flex: 1; font-size: 13px; font-weight: 700; }
@@ -29,11 +30,10 @@
 .booking-page .booking-review .review-barber { color: #76552b; font-size: 12px; margin-bottom: 8px; }
 .receipt-barber { font-size: 12px; color: #b6b0a5; margin-top: 7px; }
 @media(max-width:760px) {
-  .barber-grid { grid-template-columns: 1fr; gap: 10px; }
-  .barber-option { padding: 15px; }
-  .barber-choice-info strong { font-size: 14px; }
-  .barber-choice-info > span { font-size: 10px; }
-  .barber-avatar { width: 39px; height: 39px; }
+  .booking-card .barber-grid { grid-template-columns: 1fr; gap: 10px; }
+  .booking-card .barber-option { min-height: 88px; padding: 17px; }
+  .booking-card .barber-choice-info strong { font-size: 17px; }
+  .booking-card .barber-avatar { width: 41px; height: 41px; }
   .nevou-whatsapp { padding: 16px 13px; gap: 10px; }
   .nevou-whatsapp span { font-size: 12px; }
   .price-row { padding: 15px 12px; grid-template-columns: minmax(0,1fr) 110px; gap: 12px; }

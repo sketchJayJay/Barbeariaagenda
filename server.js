@@ -405,7 +405,7 @@ async function addFinanceFromBooking(client, bookingId) {
 app.get("/api/health", async (req, res) => {
   try {
     const r = await getPool().query("SELECT 1 AS ok");
-    res.json({ ok: true, version: "13.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN), opening_hours: await openingHours.get() });
+    res.json({ ok: true, version: "13.1.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN), opening_hours: await openingHours.get() });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
