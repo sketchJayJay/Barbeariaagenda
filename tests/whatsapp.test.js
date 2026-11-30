@@ -35,3 +35,8 @@ test('a automação antiga de avisos ao barbeiro não é reutilizada para client
  assert.equal(providerConfig({WHATSAPP_WEBHOOK_URL:'https://example.invalid/antigo'},'32998195165').enabled,false);
  assert.equal(providerConfig({WHATSAPP_PROVIDER:'evolution',EVOLUTION_API_URL:'https://example.invalid',EVOLUTION_API_KEY:'test'},'32998195165').enabled,true);
 });
+
+test('a confirmação identifica o barbeiro e o valor reservado, incluindo centavos',()=>{
+ const text=customerMessage({name:'Maria',service_label:'Corte',barber_name:'David Damasceno',date:'2027-01-06',start:'17:00',end:'17:40',price_reais:47.5,ticket:'BS-DAVID'});
+ assert.match(text,/David Damasceno/);assert.match(text,/47,50/);
+});

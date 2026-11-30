@@ -4,7 +4,11 @@ const crypto = require("crypto");
 const { Pool } = require("pg");
 const { createWhatsApp } = require("./lib/whatsapp");
 const { bookingClock, isFutureStart } = require("./lib/booking-time");
-const { createOpeningHours, validateHours, hoursForDate, bookingHoursError, availableSlots } = require('./lib/opening-hours');
+const { validateHours, hoursForDate, bookingHoursError, availableSlots } = require('./lib/opening-hours');
+const { DEFAULT_SERVICES: SERVICES, validatePrices, createServiceCatalog } = require('./lib/service-catalog');
+const { OWNER_ID, barberFor, bookingWithBarber, createBarbers } = require('./lib/barbers');
+let serviceCatalog;
+let barbers;
 let whatsapp;
 let openingHours;
 
@@ -27,14 +31,7 @@ const OPEN_MIN = parseHHMM(process.env.OPEN_TIME || "08:00", 8 * 60);
 const CLOSE_MIN = parseHHMM(process.env.CLOSE_TIME || "20:20", 20 * 60 + 20);
 const SLOT_STEP = Math.max(5, Math.min(120, Number(process.env.SLOT_STEP_MIN || 20) || 20));
 
-const SERVICES = [
-  { key: "corte_sobrancelha", label: "Corte + Sobrancelha", duration_min: 40, price_reais: 40 },
-  { key: "corte", label: "Corte", duration_min: 40, price_reais: 35 },
-  { key: "corte_barba", label: "Corte + Barba", duration_min: 50, price_reais: 50 },
-  { key: "corte_pigmentacao", label: "Corte + Pigmentação", duration_min: 60, price_reais: 50 },
-  { key: "barba", label: "Barba", duration_min: 20, price_reais: 20 },
-  { key: "corte_barba_pigmentacao", label: "Corte + Barba + Pigmentação", duration_min: 60, price_reais: 60 },
-];
+
 
 let pool = null;
 
@@ -292,6 +289,8 @@ async function initDb() {
   await safeQuery(`CREATE INDEX IF NOT EXISTS idx_customers_birth ON customers(birth_date)`);
   await safeQuery(`CREATE INDEX IF NOT EXISTS idx_finance_date ON finance(date)`);
   await safeQuery(`CREATE INDEX IF NOT EXISTS idx_finance_booking ON finance(booking_id)`);
+  await p.query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS barber_id TEXT NOT NULL DEFAULT 'peterson-portes'");
+  await p.query('CREATE INDEX IF NOT EXISTS idx_bookings_barber_date ON bookings(barber_id,date,start_min)');
   await p.query('ALTER TABLE bookings ADD COLUMN IF NOT EXISTS request_key TEXT');
   await p.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_request_key ON bookings(request_key) WHERE request_key IS NOT NULL');
 }
@@ -406,7 +405,7 @@ async function addFinanceFromBooking(client, bookingId) {
 app.get("/api/health", async (req, res) => {
   try {
     const r = await getPool().query("SELECT 1 AS ok");
-    res.json({ ok: true, version: "12.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN), opening_hours: await openingHours.get() });
+    res.json({ ok: true, version: "13.0.0", db: r.rows[0].ok, tz: TZ, open: toHHMM(OPEN_MIN), close: toHHMM(CLOSE_MIN), opening_hours: await openingHours.get() });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
@@ -421,7 +420,7 @@ app.get("/api/services", async (req, res, next) => {
       notification_mode:config.enabled ? 'automatic' : 'manual', notification_target:'customer', min_date:clock.today,
       today:clock.today, current_minute:clock.minute, open:toHHMM(OPEN_MIN),close:toHHMM(CLOSE_MIN),
       opening_hours:hours, slot_step_min:SLOT_STEP,
-      services:SERVICES.map(s=>({...s,label:s.label}))});
+      services:await serviceCatalog.get(), barbers:await barbers.list()});
   } catch(e) { next(e); }
 });
 
@@ -480,7 +479,7 @@ app.get("/api/customers/bookings", async (req, res) => {
               COALESCE(ticket, ticket_code) AS ticket,
               name, phone, service_label, duration_min,
               COALESCE(price_cents, ROUND(COALESCE(price, 0) * 100)::int) AS price_cents,
-              date, start_min, end_min, status, created_at
+              date, start_min, end_min, status, created_at, barber_id
        FROM bookings
        WHERE regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = ANY($1)
          AND date >= $2
@@ -495,6 +494,8 @@ app.get("/api/customers/bookings", async (req, res) => {
       ticket: r.ticket || "",
       name: r.name || "",
       phone: r.phone || "",
+      barber_id: r.barber_id,
+      barber_name: barberFor(r.barber_id).name,
       service_label: r.service_label || "Serviço",
       duration_min: Number(r.duration_min || 0),
       price_reais: (Number(r.price_cents || 0) / 100).toFixed(2),
@@ -514,18 +515,20 @@ app.get("/api/slots", async (req, res) => {
   try {
     const date = String(req.query.date || "");
     const serviceKey = String(req.query.service || "");
+    const barber = barberFor(String(req.query.barber || ''));
+    if (!barber) return res.status(400).json({ok:false,error:'Escolha o barbeiro para consultar os horários.'});
     const svc = SERVICES.find(s => s.key === serviceKey);
 
     if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "Data inválida." });
     if (!svc) return res.status(400).json({ ok: false, error: "service inválido" });
-    const hours = await openingHours.get();
+    const hours = await barbers.schedule(barber.id).get();
     const day = hoursForDate(hours, date);
     const clock = bookingClock();
-    if (date < clock.today || !day.enabled) return res.json({ ok: true, date, today:clock.today, min_date:clock.today, current_minute:clock.minute, day_hours:day, opening_hours:hours, slots: [] });
+    if (date < clock.today || !day.enabled) return res.json({ ok: true, date, today:clock.today, min_date:clock.today, current_minute:clock.minute, barber_id:barber.id, day_hours:day, opening_hours:hours, slots: [] });
 
     const { rows } = await getPool().query(
-      `SELECT start_min, end_min FROM bookings WHERE date=$1 AND status IN ('active','done') ORDER BY start_min`,
-      [date]
+      `SELECT start_min, end_min FROM bookings WHERE date=$1 AND barber_id=$2 AND status IN ('active','done') ORDER BY start_min`,
+      [date, barber.id]
     );
     const busy = rows
       .filter(r => r.start_min !== null && r.end_min !== null)
@@ -533,7 +536,7 @@ app.get("/api/slots", async (req, res) => {
 
     const currentClock = bookingClock();
     const slots = availableSlots(hours, date, svc.duration_min, SLOT_STEP, busy, currentClock);
-    res.json({ ok: true, date, today:currentClock.today, min_date:currentClock.today, current_minute:currentClock.minute, day_hours:day, opening_hours:hours, slots });
+    res.json({ ok: true, date, today:currentClock.today, min_date:currentClock.today, current_minute:currentClock.minute, barber_id:barber.id, day_hours:day, opening_hours:hours, slots });
   } catch (e) {
     console.error("slots error:", e);
     res.status(500).json({ ok: false, error: "db_error" });
@@ -548,7 +551,9 @@ app.post("/api/bookings", async (req, res) => {
   const startMin = Number(req.body.start_min);
   const marketingOptIn = Boolean(req.body.marketing_opt_in);
   const birthDate = String(req.body.birth_date || "").trim();
-  const svc = SERVICES.find(s => s.key === serviceKey);
+  let svc = SERVICES.find(s => s.key === serviceKey);
+  const barber = barberFor(String(req.body.barber_id || ''));
+  if (!barber) return res.status(400).json({ok:false,error:'Escolha o barbeiro. Se a página estava aberta, recarregue para atualizar.'});
 
   if (!name || name.length < 2 || name.length > 100) return res.status(400).json({ ok: false, error: "Nome inválido" });
   const phoneDigits = phone.replace(/\D/g, "");
@@ -563,7 +568,6 @@ app.post("/api/bookings", async (req, res) => {
   const endMin = startMin + svc.duration_min;
 
   const ticket = genTicket();
-  const priceCents = Math.round(Number(svc.price_reais) * 100);
   const requestKey = /^[a-zA-Z0-9-]{8,80}$/.test(String(req.body.request_key || '')) ? req.body.request_key : null;
   let client;
   try {
@@ -576,12 +580,20 @@ app.post("/api/bookings", async (req, res) => {
         const r=previous.rows[0];
         const notice=await client.query("SELECT id,status,provider,event FROM whatsapp_notifications WHERE booking_id=$1 AND event='booking.customer_confirmation'",[r.id]);
         await client.query('COMMIT');
-        return res.json({ok:true,booking:{...r,start:toHHMM(r.start_min),end:toHHMM(r.end_min),price_reais:Number(r.price_cents)/100},notification:notice.rows[0]||{status:'manual'}});
+        return res.json({ok:true,booking:{...bookingWithBarber(r),start:toHHMM(r.start_min),end:toHHMM(r.end_min),price_reais:Number(r.price_cents)/100},notification:notice.rows[0]||{status:'manual'}});
       }
     }
+    await serviceCatalog.lockForBooking(client);
+    const currentServices = await serviceCatalog.get(client);
+    svc = currentServices.find(service => service.key === serviceKey);
+    const priceCents = svc.price_cents;
+    if (!Number.isInteger(req.body.expected_price_cents) || req.body.expected_price_cents !== priceCents) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ok:false,code:'price_changed',services:currentServices,error:'Confira o valor atualizado do serviço antes de confirmar. Se a página estava aberta, recarregue para atualizar a tabela.'});
+    }
     // Lê o expediente atual sob trava, inclusive quando o cliente deixou a página aberta.
-    await openingHours.lockForBooking(client);
-    const hoursError = bookingHoursError(await openingHours.get(client), date, startMin, svc.duration_min, SLOT_STEP);
+    await barbers.schedule(barber.id).lockForBooking(client);
+    const hoursError = bookingHoursError(await barbers.schedule(barber.id).get(client), date, startMin, svc.duration_min, SLOT_STEP);
     if (hoursError) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, ...hoursError });
@@ -654,10 +666,10 @@ app.post("/api/bookings", async (req, res) => {
 
     const conflict = await client.query(
       `SELECT 1 FROM bookings
-       WHERE date=$1 AND status IN ('active','done')
+       WHERE date=$1 AND barber_id=$4 AND status IN ('active','done')
          AND ($2 < end_min AND $3 > start_min)
        LIMIT 1`,
-      [date, startMin, endMin]
+      [date, startMin, endMin, barber.id]
     );
 
     if (conflict.rowCount > 0) {
@@ -679,10 +691,10 @@ app.post("/api/bookings", async (req, res) => {
     }
 
     const ins = await client.query(
-      `INSERT INTO bookings (ticket_code, ticket, name, phone, service_key, service_label, duration_min, price, price_cents, date, start_min, end_min, status, request_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active',$13)
+      `INSERT INTO bookings (ticket_code, ticket, name, phone, service_key, service_label, duration_min, price, price_cents, date, start_min, end_min, status, request_key, barber_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active',$13,$14)
        RETURNING id, ticket, ticket_code, created_at`,
-      [ticket, ticket, name, phone, svc.key, svc.label, svc.duration_min, svc.price_reais, priceCents, date, startMin, endMin, requestKey]
+      [ticket, ticket, name, phone, svc.key, svc.label, svc.duration_min, Math.round(svc.price_reais), priceCents, date, startMin, endMin, requestKey, barber.id]
     );
 
     const bookingResponse = {
@@ -696,6 +708,8 @@ app.post("/api/bookings", async (req, res) => {
       end: toHHMM(endMin),
       start_min: startMin,
       end_min: endMin,
+      barber_id: barber.id,
+      barber_name: barber.name,
       service_key: svc.key,
       service_label: svc.label,
       duration_min: svc.duration_min,
@@ -773,16 +787,29 @@ app.post("/api/finance/login", (req, res) => {
 });
 
 // ---- Admin API ----
+app.get('/api/admin/services', adminAuth, async (req,res,next) => {
+  try { res.json({ok:true,services:await serviceCatalog.get()}); } catch(error) { next(error); }
+});
+app.put('/api/admin/services', adminAuth, async (req,res,next) => {
+  let prices;
+  try { prices=validatePrices(req.body); } catch(error) { return res.status(400).json({ok:false,error:error.message}); }
+  try { res.json({ok:true,services:await serviceCatalog.save(prices)}); } catch(error) { next(error); }
+});
+
 app.get('/api/admin/opening-hours', adminAuth, async (req, res, next) => {
-  try { res.json({ ok: true, opening_hours: await openingHours.get(), slot_step_min: SLOT_STEP }); }
+  const barber=barberFor(String(req.query.barber || OWNER_ID));
+  if(!barber)return res.status(400).json({ok:false,error:'Barbeiro inválido.'});
+  try { res.json({ ok: true, barber, opening_hours: await barbers.schedule(barber.id).get(), slot_step_min: SLOT_STEP }); }
   catch (error) { next(error); }
 });
 
 app.put('/api/admin/opening-hours', adminAuth, async (req, res, next) => {
+  const barber=barberFor(String(req.body.barber_id || OWNER_ID));
+  if(!barber)return res.status(400).json({ok:false,error:'Barbeiro inválido.'});
   let hours;
   try { hours = validateHours(req.body); }
   catch (error) { return res.status(400).json({ ok: false, error: error.message }); }
-  try { res.json({ ok: true, opening_hours: await openingHours.save(hours) }); }
+  try { res.json({ ok: true, opening_hours: await barbers.schedule(barber.id).save(hours) }); }
   catch (error) { next(error); }
 });
 
@@ -790,20 +817,22 @@ app.get("/api/admin/bookings", adminAuth, async (req, res) => {
   const date = String(req.query.date || "");
   if (!parseISODate(date)) return res.status(400).json({ ok: false, error: "date inválida" });
 
+  const barberId=String(req.query.barber || '');
+  if(barberId&&!barberFor(barberId))return res.status(400).json({ok:false,error:'Barbeiro inválido.'});
   try {
     const { rows } = await getPool().query(
       `SELECT id,
               COALESCE(ticket, ticket_code) AS ticket,
               name, phone, service_label, duration_min,
               COALESCE(price_cents, ROUND(COALESCE(price, 0) * 100)::int) AS price_cents,
-              date, start_min, end_min, status, created_at
+              date, start_min, end_min, status, created_at, barber_id
        FROM bookings
-       WHERE date=$1
+       WHERE date=$1 AND ($2::text IS NULL OR barber_id=$2)
        ORDER BY start_min`,
-      [date]
+      [date, barberId || null]
     );
     res.json({ ok: true, bookings: rows.map(r => ({
-      ...r,
+      ...bookingWithBarber(r),
       start: r.start_min === null ? "--:--" : toHHMM(Number(r.start_min)),
       end: r.end_min === null ? "--:--" : toHHMM(Number(r.end_min)),
       price_reais: (Number(r.price_cents || 0) / 100).toFixed(2),
@@ -825,7 +854,7 @@ app.patch("/api/admin/bookings/:id", adminAuth, async (req, res, next) => {
     const b=found.rows[0];
     if (!b) { await client.query('ROLLBACK');return res.status(404).json({ok:false,error:'Agendamento não encontrado.'}); }
     // Use a mesma ordem de travas da criação para evitar colisões e deadlocks.
-    await openingHours.lockForBooking(client);
+    await barbers.schedule(b.barber_id).lockForBooking(client);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['customer:'+(b.phone ? cleanPhone(b.phone) : b.name.toLowerCase())]);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['day:'+b.date]);
     const locked=await client.query('SELECT * FROM bookings WHERE id=$1 FOR UPDATE',[id]);
@@ -833,9 +862,9 @@ app.patch("/api/admin/bookings/:id", adminAuth, async (req, res, next) => {
     if (current.status===status) { await client.query('COMMIT'); return res.json({ok:true}); }
     if (current.status==='done') { await client.query('ROLLBACK');return res.status(409).json({ok:false,error:'Atendimento concluído. Ajuste o lançamento no financeiro, se necessário.'}); }
     if (status==='active') {
-      const hoursError=bookingHoursError(await openingHours.get(client), b.date, Number(b.start_min), Number(b.end_min)-Number(b.start_min), SLOT_STEP);
+      const hoursError=bookingHoursError(await barbers.schedule(b.barber_id).get(client), b.date, Number(b.start_min), Number(b.end_min)-Number(b.start_min), SLOT_STEP);
       if (hoursError) { await client.query('ROLLBACK');return res.status(400).json({ok:false,...hoursError}); }
-      const conflict=await client.query(`SELECT 1 FROM bookings WHERE date=$1 AND status IN ('active','done') AND id<>$2 AND $3<end_min AND $4>start_min LIMIT 1`,[b.date,id,b.start_min,b.end_min]);
+      const conflict=await client.query(`SELECT 1 FROM bookings WHERE date=$1 AND status IN ('active','done') AND barber_id=$5 AND id<>$2 AND $3<end_min AND $4>start_min LIMIT 1`,[b.date,id,b.start_min,b.end_min,b.barber_id]);
       if (conflict.rowCount) { await client.query('ROLLBACK');return res.status(409).json({ok:false,error:'Este horário já está ocupado. Não foi possível reativar.'}); }
     }
     await client.query('UPDATE bookings SET status=$1 WHERE id=$2',[status,id]);
@@ -1062,8 +1091,11 @@ app.get("*", (req, res) => {
     await initDb();
     whatsapp=createWhatsApp(getPool());
     await whatsapp.init();
-    openingHours=createOpeningHours(getPool(), {open:toHHMM(OPEN_MIN), close:toHHMM(CLOSE_MIN)});
-    await openingHours.init();
+    barbers=createBarbers(getPool(), {open:toHHMM(OPEN_MIN), close:toHHMM(CLOSE_MIN)});
+    await barbers.init();
+    openingHours=barbers.schedule(OWNER_ID);
+    serviceCatalog=createServiceCatalog(getPool());
+    await serviceCatalog.init();
     whatsapp.start();
     app.listen(PORT, () => {
       console.log(`Server running on ${PORT}`);

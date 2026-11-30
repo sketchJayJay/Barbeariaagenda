@@ -1,4 +1,6 @@
-# Suprema — Horários de atendimento, versão 12
+# Suprema — Barbeiros e preços, versão 13
+
+A versão 13 adiciona a escolha entre **Peterson Portes** e **David Damasceno**. David atende inicialmente de quarta a sábado, das **17h às 21h**, e os horários de cada barbeiro podem ser alterados no painel. A nova tabela fica em **Administrador → Preços**, com edição dos valores para reservas futuras. O link de nevou aparece abaixo dos serviços. Leia [ATUALIZACAO-V13.md](ATUALIZACAO-V13.md).
 
 A versão 12 bloqueia novas reservas aos domingos e libera a segunda-feira a partir das 13h. O administrador pode alterar os dias de atendimento, a abertura e o encerramento em **Horários**. As mudanças ficam gravadas no banco e não excluem agendamentos existentes. Leia [ATUALIZACAO-V12.md](ATUALIZACAO-V12.md).
 

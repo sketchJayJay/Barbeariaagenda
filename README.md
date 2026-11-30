@@ -1,14 +1,18 @@
-# Barbearia Suprema — v12
+# Barbearia Suprema — v13
 
 Agenda online com visual em preto, grafite e dourado, área de reservas clara e painel responsivo.
 
-**[ATUALIZACAO-V12.md](ATUALIZACAO-V12.md)** explica os horários por dia da semana, com domingo fechado, segunda a partir das 13h e configuração pelo administrador.
+**[ATUALIZACAO-V13.md](ATUALIZACAO-V13.md)** explica a escolha entre Peterson Portes e David Damasceno, a nova tabela de preços, os valores editáveis no administrador e o agendamento de nevou pelo WhatsApp.
 
 **[LEIA-PRIMEIRO.md](LEIA-PRIMEIRO.md)** explica a atualização no Coolify e a conservação do banco existente. Porta da agenda: **3000**.
 
 **[WHATSAPP-CLIENTES.md](WHATSAPP-CLIENTES.md)** explica o fluxo **WhatsApp da barbearia → confirmação ao cliente**, a autorização por QR Code e a alternativa com API oficial.
 
-- Domingo fechado, segunda a partir das 13h e expediente ajustável em Administrador → Horários.
+- Escolha do barbeiro: Peterson Portes ou David Damasceno.
+- David: quarta a sábado, das 17h às 21h; expediente individual ajustável no administrador.
+- Nova tabela de preços, editável em Administrador → Preços.
+- Agenda administrativa com filtro por profissional.
+- Link para agendar nevou pelo WhatsApp abaixo dos serviços.
 - Reservas, comprovante e agenda do celular.
 - Nome e WhatsApp com DDD obrigatórios para confirmar novos agendamentos.
 - Novo visual na página de reservas, painel do barbeiro, caixa e telas de acesso, com fonte incluída no projeto.

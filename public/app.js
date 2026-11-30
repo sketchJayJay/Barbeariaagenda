@@ -1,6 +1,6 @@
 (() => {
  const U=Suprema,$=id=>document.getElementById(id);
- const s={services:[],service:null,date:'',start:null,step:1,slots:[],requestKey:null,booking:null,config:null,calendarOpen:false,loadingSlots:false,customerMode:'new',lookupPhone:'',lookupFound:false,lookupPending:false};
+ const s={services:[],service:null,barbers:[],barber:null,date:'',start:null,step:1,slots:[],requestKey:null,booking:null,config:null,calendarOpen:false,loadingSlots:false,customerMode:'new',lookupPhone:'',lookupFound:false,lookupPending:false};
  let slotsVersion=0,lookupVersion=0,submitting=false;
  const servicePhotos={
   corte_sobrancelha:{file:'corte-sobrancelha',alt:'Referência ilustrativa de corte com sobrancelhas alinhadas'},
@@ -22,20 +22,26 @@
  function relativeDay(date){return date===s.config?.today?'Hoje':date===U.addDays(s.config?.today||date,1)?'Amanhã':'';}
  function dateLabel(date){const relative=relativeDay(date);return (relative?relative+' · ':'')+U.dateBR(date);}
  function time(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
- function dayHours(date){return s.config?.opening_hours?.days.find(day=>day.day===new Date(date+'T12:00:00Z').getUTCDay());}
- function renderOpeningHours(){
-  const days=s.config?.opening_hours?.days;
-  if(!days){$('openingHours').textContent='Atendimento das '+s.config.open+' às '+s.config.close;return;}
-  const ordered=[1,2,3,4,5,6,0].map(day=>days.find(item=>item.day===day)),groups=[];
+ function dayHours(date){return s.barber?.opening_hours?.days.find(day=>day.day===new Date(date+'T12:00:00Z').getUTCDay());}
+ function scheduleText(hours){
+  const ordered=[1,2,3,4,5,6,0].map(day=>hours.days.find(item=>item.day===day)),groups=[];
   for(const day of ordered){
    const previous=groups[groups.length-1];
    if(previous&&previous.first.enabled===day.enabled&&(!day.enabled||(previous.first.open===day.open&&previous.first.close===day.close)))previous.last=day;
    else groups.push({first:day,last:day});
   }
-  $('openingHours').textContent=groups.map(({first,last})=>(first.label===last.label?first.label:first.label+' a '+last.label)+': '+(first.enabled?first.open+' às '+first.close:'fechado')).join('\n');
+  return groups.map(({first,last})=>(first.label===last.label?first.label:first.label+' a '+last.label)+': '+(first.enabled?first.open+' às '+first.close:'fechado')).join('\n');
+ }
+ function renderBarbers(){
+  $('barberGrid').innerHTML=s.barbers.map(barber=>`<button type="button" class="barber-option ${s.barber?.id===barber.id?'selected':''}" data-barber="${U.escape(barber.id)}" aria-pressed="${s.barber?.id===barber.id}"><span class="barber-avatar" aria-hidden="true">${U.escape(barber.name.split(' ').map(word=>word[0]).slice(0,2).join(''))}</span><span class="barber-choice-info"><strong>${U.escape(barber.name)}</strong><small>${U.escape(barber.role)}</small><span>${U.escape(scheduleText(barber.opening_hours))}</span></span><span class="barber-choice-check" aria-hidden="true">${U.icon('check')}</span></button>`).join('');
+ }
+ function renderOpeningHours(){
+  $('openingHours').textContent=s.barber?s.barber.name+'\n'+scheduleText(s.barber.opening_hours):'Escolha o barbeiro para ver os dias e horários de atendimento.';
  }
  function summary(){
   const service=s.service;
+  $('summaryBarber').textContent=s.barber?.name||'Escolha seu barbeiro';
+  $('reviewBarber').textContent=s.barber?'Com '+s.barber.name:'';
   $('summaryService').textContent=service?.label||'Escolha seu serviço';
   $('summaryDuration').textContent=service?service.duration_min+' minutos de cuidado':'';
   $('summaryDate').textContent=s.date?dateLabel(s.date):'Você escolhe';
@@ -45,14 +51,14 @@
   $('reviewDate').textContent=s.date?dateLabel(s.date):'';
   $('reviewTime').textContent=s.start==null?'':time(s.start);
   $('reviewTotal').textContent=service?U.money(service.price_reais):'';
-  $('nextStep').disabled=s.step===1?!service:s.start==null||s.loadingSlots;
+  $('nextStep').disabled=s.step===1?(!service||!s.barber):s.start==null||s.loadingSlots;
   document.querySelectorAll('.wizard-nav [data-step]').forEach(button=>{
    const step=Number(button.dataset.step);
-   button.disabled=step===2?!service:step===3?(!service||s.start==null||s.loadingSlots):false;
+   button.disabled=step===2?(!service||!s.barber):step===3?(!service||!s.barber||s.start==null||s.loadingSlots):false;
   });
  }
  function showStep(n){
-  if(n>1&&!s.service)return;
+  if(n>1&&(!s.service||!s.barber))return;
   if(n===3&&(s.start==null||s.loadingSlots))return;
   s.step=n;error();
   document.querySelectorAll('.wizard-step').forEach((section,i)=>section.hidden=i+1!==n);
@@ -66,7 +72,7 @@
   $('prevStep').hidden=n===1;
   $('nextStep').hidden=n===3;
   $('nextStep').innerHTML=(n===1?'Escolher dia e horário':'Informar meus dados')+' '+U.icon('arrow');
-  $('stepHint').textContent=n===1?'Selecione um serviço':n===2?'Horário de Brasília':'';
+  $('stepHint').textContent=n===1?'Escolha o barbeiro e o serviço':n===2?s.barber.name+' · Horário de Brasília':'';
   $('wizardActions').classList.toggle('final-step',n===3);
   summary();
   if(n===2){renderDateOptions();loadSlots();}
@@ -83,7 +89,7 @@
   for(const [id,date] of [['chooseToday',today],['chooseTomorrow',tomorrow]]){
    const day=dayHours(date),closed=day&&!day.enabled;
    $(id).classList.toggle('closed-day',Boolean(closed));
-   $(id).setAttribute('aria-label',(date===today?'Hoje':'Amanhã')+', '+U.dateBR(date)+(closed?', barbearia fechada':day?', atendimento a partir das '+day.open:''));
+   $(id).setAttribute('aria-label',(date===today?'Hoje':'Amanhã')+', '+U.dateBR(date)+(closed?', barbeiro indisponível':day?', atendimento a partir das '+day.open:''));
    $(id).querySelector('.day-opening-status').textContent=closed?'Fechado':day?'A partir das '+day.open:'';
   }
   const other=s.date!==today&&s.date!==tomorrow;
@@ -98,7 +104,7 @@
   $('bookingDate').value=s.date;
   $('selectedDateLabel').textContent=(relativeDay(s.date)?relativeDay(s.date)+' · ':'')+U.dateLong(s.date);
   const day=dayHours(s.date);
-  $('sameDayHint').textContent=day&&!day.enabled?'A barbearia não atende nesse dia. Escolha outra data.':day?'Atendimento das '+day.open+' às '+day.close+'. '+(s.date===today?'Para hoje, aparecem apenas horários que ainda não passaram.':'Horário de Brasília.'):'Os horários seguem o fuso de Brasília.';
+  $('sameDayHint').textContent=day&&!day.enabled?s.barber.name+' não atende nesse dia. Escolha outra data ou outro barbeiro.':day?s.barber.name+' · Atendimento das '+day.open+' às '+day.close+'. '+(s.date===today?'Para hoje, aparecem apenas horários que ainda não passaram.':'Horário de Brasília.'):'Os horários seguem o fuso de Brasília.';
  }
  function setDate(date){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<s.config.today){error('Escolha hoje ou uma data futura.');return;}
@@ -107,16 +113,16 @@
   if(s.step===2)loadSlots();
  }
  async function loadSlots(quiet=false){
-  if(!s.service||!s.date)return;
+  if(!s.service||!s.barber||!s.date)return;
   const version=++slotsVersion;
   s.loadingSlots=true;
   $('slotsArea').setAttribute('aria-busy','true');
   if(!quiet){$('slotsArea').innerHTML='<div class="loading-state">Buscando horários livres…</div>';$('slotsCount').textContent='';$('nextAvailable').hidden=true;}
   summary();
   try{
-   const result=await U.api('/api/slots?'+new URLSearchParams({date:s.date,service:s.service.key}));
+   const result=await U.api('/api/slots?'+new URLSearchParams({date:s.date,service:s.service.key,barber:s.barber.id}));
    if(version!==slotsVersion)return;
-   if(result.opening_hours){s.config.opening_hours=result.opening_hours;renderOpeningHours();}
+   if(result.opening_hours){s.barber.opening_hours=result.opening_hours;renderOpeningHours();renderBarbers();}
    if(result.today){s.config.today=result.today;s.config.min_date=result.today;$('customerBirth').max=result.today;}
    if(s.date<s.config.today){
     s.calendarOpen=false;setDate(s.config.today);
@@ -143,7 +149,7 @@
   if(!s.slots.length){
    const day=dayHours(s.date);
    if(day&&!day.enabled){
-    $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('calendar')+'<h4>A barbearia está fechada nessa data.</h4><p>Escolha outro dia ou procure o próximo dia com horário livre.</p></div>';
+    $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('calendar')+'<h4>'+U.escape(s.barber.name)+' não atende nessa data.</h4><p>Escolha outro dia ou volte para selecionar outro barbeiro.</p></div>';
     return;
    }
    $('slotsArea').innerHTML='<div class="empty-state">'+U.icon('clock')+'<h4>'+(today?'Hoje não há mais horários livres.':'Não há horários livres nessa data.')+'</h4><p>'+(today?'Você pode escolher amanhã ou outra data no calendário.':'Escolha outro dia para encontrar um horário.')+'</p>'+(today?'<button type="button" class="btn primary" id="goTomorrow">Ver horários de amanhã '+U.icon('arrow')+'</button>':'')+'</div>';
@@ -225,7 +231,7 @@
  }
  async function submit(e){
   e.preventDefault();if(submitting)return;error();
-  if(!s.service||s.start==null){showStep(2);return;}
+  if(!s.service||!s.barber||s.start==null){showStep(2);return;}
   if(s.customerMode==='returning'&&!profileMatches()){lookupStatus('Busque seu cadastro antes de confirmar.','error');$('customerPhone').focus();return;}
   const name=$('customerName').value.trim(),phone=$('customerPhone').value.trim();
   if(name.length<2){error('Informe seu nome, com pelo menos 2 letras.');$('customerName').focus();return;}
@@ -233,9 +239,14 @@
   submitting=true;syncCustomerForm();$('submitBooking').textContent='Reservando seu horário…';
   try{
    s.requestKey||=(crypto.randomUUID?crypto.randomUUID():'reserva-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-   const result=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,date:s.date,start_min:s.start,marketing_opt_in:$('customerMarketing').checked,birth_date:$('customerBirth').value,request_key:s.requestKey})});
+   const result=await U.api('/api/bookings',{method:'POST',body:JSON.stringify({name,phone,service_key:s.service.key,barber_id:s.barber.id,expected_price_cents:Math.round(s.service.price_reais*100),date:s.date,start_min:s.start,marketing_opt_in:$('customerMarketing').checked,birth_date:$('customerBirth').value,request_key:s.requestKey})});
    s.booking=result.booking;showConfirmation(result);s.requestKey=null;
   }catch(e){
+   if(e.details?.code==='price_changed'&&e.details.services){
+    const key=s.service.key;
+    s.services=e.details.services;s.service=s.services.find(service=>service.key===key);s.requestKey=null;
+    renderServices();summary();error('O valor foi atualizado para '+U.money(s.service.price_reais)+'. Confira sua reserva e toque em Confirmar novamente.');return;
+   }
    if(/ocupado|horário|funcionamento|data passada/i.test(e.message)){s.start=null;showStep(2);}
    error(e.message);
   }finally{submitting=false;syncCustomerForm();$('submitBooking').innerHTML='Confirmar meu horário '+U.icon('check');}
@@ -247,12 +258,17 @@
    return `<button type="button" class="service-option ${s.service?.key===v.key?'selected':''}" data-service="${U.escape(v.key)}" aria-pressed="${s.service?.key===v.key}">${visual}<span class="service-content"><strong class="service-name">${U.escape(v.label)}</strong><span class="service-meta"><small>${U.icon('clock')} ${v.duration_min} min</small><span class="service-price">${U.money(v.price_reais)}</span></span></span><span class="selection-mark" aria-hidden="true">${U.icon('check')}</span></button>`;
   }).join('');
  }
- function receiptText(b){return `✂️ Barbearia Suprema\nReserva: ${b.ticket}\nCliente: ${b.name}\nServiço: ${b.service_label}\nData: ${U.dateBR(b.date)}\nHorário: ${b.start} às ${b.end}\nValor: ${U.money(b.price_reais)}\n\nAté lá!`;}
- function showConfirmation(j){const b=j.booking,n=j.notification||{};$('wizard').hidden=true;$('confirmation').hidden=false;$('receipt').innerHTML=`<div class="receipt-ticket"><span>SUA RESERVA</span><strong>${U.escape(b.ticket)}</strong></div><h3>${U.escape(b.name)}</h3><p>${U.escape(b.service_label)}</p><div class="receipt-when"><span>${U.icon('calendar')}${U.dateBR(b.date)}</span><span>${U.icon('clock')}${U.escape(b.start)}</span></div><div class="receipt-value"><span>Pagamento na barbearia</span><strong>${U.money(b.price_reais)}</strong></div>`;const link=n.whatsapp_url||`https://wa.me/${s.config.owner_whatsapp}?text=${encodeURIComponent(receiptText(b))}`;$('sendToBarber').href=link;$('sendToBarber').hidden=!s.config.owner_whatsapp;$('notificationNote').textContent=n.status==='accepted'?'A confirmação foi aceita pelo serviço de WhatsApp. Confira o número informado.':n.status==='pending'||n.status==='sending'?'Seu horário já está salvo. A confirmação para o seu WhatsApp está na fila de envio.':n.status==='no_phone'?'Seu horário já está salvo. Como você reservou sem telefone, guarde este comprovante.':'Seu horário já está salvo. Guarde este comprovante; a confirmação por WhatsApp ainda não foi enviada.';$('sendToBarber').firstChild.textContent='Falar com a barbearia ';$('confirmation').scrollIntoView({behavior:'smooth',block:'start'});}
- function downloadCalendar(){const b=s.booking;if(!b)return;const escapeICS=t=>String(t).replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&');const stamp=(t)=>{const d=new Date(`${b.date}T${t}:00-03:00`);return d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');};const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Suprema//Agenda//PT-BR','BEGIN:VEVENT',`UID:${b.ticket}@suprema`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}`,`DTSTART:${stamp(b.start)}`,`DTEND:${stamp(b.end)}`,`SUMMARY:${escapeICS('Suprema · '+b.service_label)}`,`DESCRIPTION:${escapeICS('Reserva '+b.ticket+' — '+b.name)}`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar;charset=utf-8'}));a.download=`Suprema-${b.ticket}.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+ function receiptText(b){return `✂️ Barbearia Suprema\nReserva: ${b.ticket}\nCliente: ${b.name}\nServiço: ${b.service_label}\nBarbeiro: ${b.barber_name}\nData: ${U.dateBR(b.date)}\nHorário: ${b.start} às ${b.end}\nValor: ${U.money(b.price_reais)}\n\nAté lá!`;}
+ function showConfirmation(j){const b=j.booking,n=j.notification||{};$('wizard').hidden=true;$('confirmation').hidden=false;$('receipt').innerHTML=`<div class="receipt-ticket"><span>SUA RESERVA</span><strong>${U.escape(b.ticket)}</strong></div><h3>${U.escape(b.name)}</h3><p>${U.escape(b.service_label)}</p><p class="receipt-barber">Com ${U.escape(b.barber_name)}</p><div class="receipt-when"><span>${U.icon('calendar')}${U.dateBR(b.date)}</span><span>${U.icon('clock')}${U.escape(b.start)}</span></div><div class="receipt-value"><span>Pagamento na barbearia</span><strong>${U.money(b.price_reais)}</strong></div>`;const link=n.whatsapp_url||`https://wa.me/${s.config.owner_whatsapp}?text=${encodeURIComponent(receiptText(b))}`;$('sendToBarber').href=link;$('sendToBarber').hidden=!s.config.owner_whatsapp;$('notificationNote').textContent=n.status==='accepted'?'A confirmação foi aceita pelo serviço de WhatsApp. Confira o número informado.':n.status==='pending'||n.status==='sending'?'Seu horário já está salvo. A confirmação para o seu WhatsApp está na fila de envio.':n.status==='no_phone'?'Seu horário já está salvo. Como você reservou sem telefone, guarde este comprovante.':'Seu horário já está salvo. Guarde este comprovante; a confirmação por WhatsApp ainda não foi enviada.';$('sendToBarber').firstChild.textContent='Falar com a barbearia ';$('confirmation').scrollIntoView({behavior:'smooth',block:'start'});}
+ function downloadCalendar(){const b=s.booking;if(!b)return;const escapeICS=t=>String(t).replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&');const stamp=(t)=>{const d=new Date(`${b.date}T${t}:00-03:00`);return d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');};const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Suprema//Agenda//PT-BR','BEGIN:VEVENT',`UID:${b.ticket}@suprema`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}`,`DTSTART:${stamp(b.start)}`,`DTEND:${stamp(b.end)}`,`SUMMARY:${escapeICS('Suprema · '+b.service_label)}`,`DESCRIPTION:${escapeICS('Reserva '+b.ticket+' — '+b.name+' — Barbeiro: '+b.barber_name)}`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar;charset=utf-8'}));a.download=`Suprema-${b.ticket}.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 
  document.addEventListener('click',e=>{
-  const service=e.target.closest('[data-service]'),slot=e.target.closest('[data-slot]'),step=e.target.closest('[data-step]');
+  const barber=e.target.closest('[data-barber]'),service=e.target.closest('[data-service]'),slot=e.target.closest('[data-slot]'),step=e.target.closest('[data-step]');
+  if(barber){
+   s.barber=s.barbers.find(item=>item.id===barber.dataset.barber);
+   s.start=null;s.slots=[];s.requestKey=null;++slotsVersion;s.loadingSlots=false;
+   renderBarbers();renderDateOptions();renderOpeningHours();summary();
+  }
   if(service){
    s.service=s.services.find(item=>item.key===service.dataset.service);
    s.start=null;s.requestKey=null;s.slots=[];++slotsVersion;s.loadingSlots=false;
@@ -284,19 +300,19 @@
  $('downloadCalendar').onclick=downloadCalendar;
  $('newBooking').onclick=()=>{
   ++lookupVersion;++slotsVersion;
-  s.start=null;s.service=null;s.booking=null;s.requestKey=null;s.slots=[];s.loadingSlots=false;
+  s.start=null;s.service=null;s.barber=null;s.booking=null;s.requestKey=null;s.slots=[];s.loadingSlots=false;
   s.lookupFound=false;s.lookupPhone='';s.lookupPending=false;s.calendarOpen=false;s.date=s.config.today;
   $('confirmation').hidden=true;$('wizard').hidden=false;$('bookingForm').reset();
-  setCustomerMode('new');renderServices();renderDateOptions();showStep(1);
+  setCustomerMode('new');renderBarbers();renderOpeningHours();renderServices();renderDateOptions();showStep(1);
  };
  $('nextAvailable').onclick=async()=>{
-  const button=$('nextAvailable'),date=s.date,service=s.service?.key,version=slotsVersion;
-  if(!service)return;
+  const button=$('nextAvailable'),date=s.date,service=s.service?.key,barber=s.barber?.id,version=slotsVersion;
+  if(!service||!barber)return;
   button.disabled=true;button.textContent='Procurando…';
   try{
    for(let day=1;day<=14;day++){
-    const candidate=U.addDays(date,day),result=await U.api('/api/slots?'+new URLSearchParams({date:candidate,service}));
-    if(version!==slotsVersion||date!==s.date||service!==s.service?.key)return;
+    const candidate=U.addDays(date,day),result=await U.api('/api/slots?'+new URLSearchParams({date:candidate,service,barber}));
+    if(version!==slotsVersion||date!==s.date||service!==s.service?.key||barber!==s.barber?.id)return;
     if(result.slots.length){s.calendarOpen=candidate!==s.config.today&&candidate!==U.addDays(s.config.today,1);setDate(candidate);return;}
    }
    U.toast('Sem horários nos próximos 14 dias. Escolha outra data no calendário.',true);
@@ -309,18 +325,19 @@
   e.preventDefault();$('searchBookings').disabled=true;
   try{
    const result=await U.api('/api/customers/bookings?phone='+encodeURIComponent($('myPhone').value));
-   $('myBookingsResult').innerHTML=result.bookings.length?result.bookings.map(booking=>'<article class="my-booking"><span class="status-badge active">Reservado</span><h3>'+U.escape(booking.service_label)+'</h3><p>'+U.dateBR(booking.date)+' às <b>'+U.escape(booking.start)+'</b></p><small>'+U.escape(booking.ticket)+' · '+U.money(booking.price_reais)+'</small></article>').join(''):'<div class="empty-state"><h3>Nenhum horário futuro por aqui.</h3><p>Confira o número ou faça sua próxima reserva.</p></div>';
+   $('myBookingsResult').innerHTML=result.bookings.length?result.bookings.map(booking=>'<article class="my-booking"><span class="status-badge active">Reservado</span><h3>'+U.escape(booking.service_label)+'</h3><p>Com '+U.escape(booking.barber_name)+'</p><p>'+U.dateBR(booking.date)+' às <b>'+U.escape(booking.start)+'</b></p><small>'+U.escape(booking.ticket)+' · '+U.money(booking.price_reais)+'</small></article>').join(''):'<div class="empty-state"><h3>Nenhum horário futuro por aqui.</h3><p>Confira o número ou faça sua próxima reserva.</p></div>';
   }catch(e){$('myBookingsResult').textContent=e.message;}
   finally{$('searchBookings').disabled=false;}
  };
  async function init(){
   try{
    const config=await U.api('/api/services');
-   s.config=config;s.services=config.services;s.date=config.today;
+   s.config=config;s.services=config.services;s.barbers=config.barbers;s.date=config.today;
    $('bookingDate').min=config.today;$('bookingDate').value=s.date;$('customerBirth').max=config.today;
    renderOpeningHours();
+   $('nevouWhatsapp').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Quero agendar meu nevou na Barbearia Suprema! ☃️');
    $('contactBarber').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Gostaria de falar com a Barbearia Suprema.');
-   renderServices();renderDateOptions();syncCustomerForm();summary();
+   renderBarbers();renderServices();renderDateOptions();syncCustomerForm();summary();
    $('nextStep').innerHTML='Escolher dia e horário '+U.icon('arrow');
   }catch(e){
    error(e.message);$('serviceGrid').innerHTML='<p class="muted">Recarregue a página para tentar novamente.</p>';
