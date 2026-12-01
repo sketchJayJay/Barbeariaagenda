@@ -1,4 +1,4 @@
-# Barbearia Suprema — v13.1
+# Barbearia Suprema — v13.2
 
 Agenda online com visual em preto, grafite e dourado, área de reservas clara e painel responsivo.
 
