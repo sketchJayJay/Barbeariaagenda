@@ -2,7 +2,9 @@
  const U=Suprema,$=id=>document.getElementById(id);
  const s={services:[],service:null,barbers:[],barber:null,date:'',start:null,step:1,slots:[],requestKey:null,booking:null,config:null,calendarOpen:false,loadingSlots:false,customerMode:'new',lookupPhone:'',lookupFound:false,lookupPending:false};
  let slotsVersion=0,lookupVersion=0,submitting=false;
+ const nevou={key:'nevou_whatsapp',label:'Nevou ❄️',whatsappOnly:true};
  const servicePhotos={
+  nevou_whatsapp:{file:'nevou',alt:'Referência ilustrativa de cabelo masculino branco platinado'},
   corte_sobrancelha:{file:'corte-sobrancelha',alt:'Referência ilustrativa de corte com sobrancelhas alinhadas'},
   corte:{file:'corte',alt:'Referência ilustrativa de corte masculino com degradê'},
   corte_barba:{file:'corte-barba',alt:'Referência ilustrativa de corte e barba com acabamento'},
@@ -39,26 +41,30 @@
   $('openingHours').textContent=s.barber?s.barber.name+'\n'+scheduleText(s.barber.opening_hours):'Escolha o barbeiro para ver os dias e horários de atendimento.';
  }
  function summary(){
-  const service=s.service;
+  const service=s.service,whatsappOnly=service?.whatsappOnly===true;
   $('summaryBarber').textContent=s.barber?.name||'Escolha seu barbeiro';
   $('reviewBarber').textContent=s.barber?'Com '+s.barber.name:'';
   $('summaryService').textContent=service?.label||'Escolha seu serviço';
-  $('summaryDuration').textContent=service?service.duration_min+' minutos de cuidado':'';
-  $('summaryDate').textContent=s.date?dateLabel(s.date):'Você escolhe';
-  $('summaryTime').textContent=s.start==null?'Escolha um horário':time(s.start);
-  $('summaryTotal').textContent=service?U.money(service.price_reais):'—';
-  $('reviewService').textContent=service?service.label+' · '+service.duration_min+' min':'';
+  $('summaryDuration').textContent=whatsappOnly?'Agendamento pelo WhatsApp':service?service.duration_min+' minutos de cuidado':'';
+  $('summaryDate').textContent=whatsappOnly?'A combinar':s.date?dateLabel(s.date):'Você escolhe';
+  $('summaryTime').textContent=whatsappOnly?'A combinar':s.start==null?'Escolha um horário':time(s.start);
+  $('summaryTotal').textContent=whatsappOnly?'A combinar':service?U.money(service.price_reais):'—';
+  $('reviewService').textContent=whatsappOnly?service.label:service?service.label+' · '+service.duration_min+' min':'';
   $('reviewDate').textContent=s.date?dateLabel(s.date):'';
   $('reviewTime').textContent=s.start==null?'':time(s.start);
-  $('reviewTotal').textContent=service?U.money(service.price_reais):'';
-  $('nextStep').disabled=s.step===1?(!service||!s.barber):s.start==null||s.loadingSlots;
+  $('reviewTotal').textContent=whatsappOnly?'A combinar':service?U.money(service.price_reais):'';
+  if(s.step===1){
+   $('nextStep').innerHTML=whatsappOnly?'Agendar pelo WhatsApp '+U.icon('whatsapp'):'Escolher dia e horário '+U.icon('arrow');
+   $('stepHint').textContent=whatsappOnly?'Combine seu Nevou diretamente com a Suprema.':'Escolha o barbeiro e o serviço';
+  }
+  $('nextStep').disabled=s.step===1?(!service||(!whatsappOnly&&!s.barber)):s.start==null||s.loadingSlots;
   document.querySelectorAll('.wizard-nav [data-step]').forEach(button=>{
    const step=Number(button.dataset.step);
-   button.disabled=step===2?(!service||!s.barber):step===3?(!service||!s.barber||s.start==null||s.loadingSlots):false;
+   button.disabled=step===2?(!service||whatsappOnly||!s.barber):step===3?(!service||whatsappOnly||!s.barber||s.start==null||s.loadingSlots):false;
   });
  }
  function showStep(n){
-  if(n>1&&(!s.service||!s.barber))return;
+  if(n>1&&(!s.service||s.service.whatsappOnly||!s.barber))return;
   if(n===3&&(s.start==null||s.loadingSlots))return;
   s.step=n;error();
   document.querySelectorAll('.wizard-step').forEach((section,i)=>section.hidden=i+1!==n);
@@ -113,7 +119,7 @@
   if(s.step===2)loadSlots();
  }
  async function loadSlots(quiet=false){
-  if(!s.service||!s.barber||!s.date)return;
+  if(!s.service||s.service.whatsappOnly||!s.barber||!s.date)return;
   const version=++slotsVersion;
   s.loadingSlots=true;
   $('slotsArea').setAttribute('aria-busy','true');
@@ -231,7 +237,8 @@
  }
  async function submit(e){
   e.preventDefault();if(submitting)return;error();
-  if(!s.service||!s.barber||s.start==null){showStep(2);return;}
+  if(s.service?.whatsappOnly)return;
+   if(!s.service||!s.barber||s.start==null){showStep(2);return;}
   if(s.customerMode==='returning'&&!profileMatches()){lookupStatus('Busque seu cadastro antes de confirmar.','error');$('customerPhone').focus();return;}
   const name=$('customerName').value.trim(),phone=$('customerPhone').value.trim();
   if(name.length<2){error('Informe seu nome, com pelo menos 2 letras.');$('customerName').focus();return;}
@@ -252,10 +259,10 @@
   }finally{submitting=false;syncCustomerForm();$('submitBooking').innerHTML='Confirmar meu horário '+U.icon('check');}
  }
  function renderServices(){
-  $('serviceGrid').innerHTML=s.services.map((v,i)=>{
+  $('serviceGrid').innerHTML=[...s.services,nevou].map((v,i)=>{
    const photo=servicePhotos[v.key];
    const visual=photo?`<span class="service-photo"><img src="/assets/servicos/${photo.file}-640.webp" srcset="/assets/servicos/${photo.file}-320.webp 320w, /assets/servicos/${photo.file}-640.webp 640w" sizes="(max-width: 360px) calc((100vw - 70px) / 2), (max-width: 760px) calc((100vw - 96px) / 2), (max-width: 1250px) 280px, 350px" width="640" height="427" alt="${U.escape(photo.alt)}" loading="${i<2?'eager':'lazy'}" decoding="async"></span>`:`<span class="service-photo service-photo-fallback" aria-hidden="true">${U.icon('scissors')}</span>`;
-   return `<button type="button" class="service-option ${s.service?.key===v.key?'selected':''}" data-service="${U.escape(v.key)}" aria-pressed="${s.service?.key===v.key}">${visual}<span class="service-content"><strong class="service-name">${U.escape(v.label)}</strong><span class="service-meta"><small>${U.icon('clock')} ${v.duration_min} min</small><span class="service-price">${U.money(v.price_reais)}</span></span></span><span class="selection-mark" aria-hidden="true">${U.icon('check')}</span></button>`;
+   return `<button type="button" class="service-option ${s.service?.key===v.key?'selected':''}" data-service="${U.escape(v.key)}" aria-pressed="${s.service?.key===v.key}">${visual}<span class="service-content"><strong class="service-name">${U.escape(v.label)}</strong><span class="service-meta"><small>${v.whatsappOnly?U.icon('whatsapp')+' WhatsApp':U.icon('clock')+' '+v.duration_min+' min'}</small><span class="service-price">${v.whatsappOnly?'A combinar':U.money(v.price_reais)}</span></span></span><span class="selection-mark" aria-hidden="true">${U.icon('check')}</span></button>`;
   }).join('');
  }
  function receiptText(b){return `✂️ Barbearia Suprema\nReserva: ${b.ticket}\nCliente: ${b.name}\nServiço: ${b.service_label}\nBarbeiro: ${b.barber_name}\nData: ${U.dateBR(b.date)}\nHorário: ${b.start} às ${b.end}\nValor: ${U.money(b.price_reais)}\n\nAté lá!`;}
@@ -270,7 +277,7 @@
    renderBarbers();renderDateOptions();renderOpeningHours();summary();
   }
   if(service){
-   s.service=s.services.find(item=>item.key===service.dataset.service);
+   s.service=service.dataset.service===nevou.key?nevou:s.services.find(item=>item.key===service.dataset.service);
    s.start=null;s.requestKey=null;s.slots=[];++slotsVersion;s.loadingSlots=false;
    renderServices();summary();
   }
@@ -279,7 +286,15 @@
   if(e.target.closest('#retrySlots'))loadSlots();
   if(e.target.closest('#goTomorrow')){s.calendarOpen=false;setDate(U.addDays(s.config.today,1));}
  });
- $('nextStep').onclick=()=>showStep(s.step+1);
+ $('nextStep').onclick=()=>{
+  if(s.step===1&&s.service?.whatsappOnly){
+   const phone=digits(s.config?.owner_whatsapp)||'5532998195165';
+   const message='Olá! Quero agendar meu nevou na Barbearia Suprema! ☃️'+(s.barber?' Com '+s.barber.name+', se possível.':'');
+   window.location.href='https://wa.me/'+phone+'?text='+encodeURIComponent(message);
+   return;
+  }
+  showStep(s.step+1);
+ };
  $('prevStep').onclick=()=>showStep(s.step-1);
  $('chooseToday').onclick=()=>{s.calendarOpen=false;setDate(s.config.today);};
  $('chooseTomorrow').onclick=()=>{s.calendarOpen=false;setDate(U.addDays(s.config.today,1));};
@@ -335,10 +350,8 @@
    s.config=config;s.services=config.services;s.barbers=config.barbers;s.date=config.today;
    $('bookingDate').min=config.today;$('bookingDate').value=s.date;$('customerBirth').max=config.today;
    renderOpeningHours();
-   $('nevouWhatsapp').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Quero agendar meu nevou na Barbearia Suprema! ☃️');
    $('contactBarber').href='https://wa.me/'+config.owner_whatsapp+'?text='+encodeURIComponent('Olá! Gostaria de falar com a Barbearia Suprema.');
    renderBarbers();renderServices();renderDateOptions();syncCustomerForm();summary();
-   $('nextStep').innerHTML='Escolher dia e horário '+U.icon('arrow');
   }catch(e){
    error(e.message);$('serviceGrid').innerHTML='<p class="muted">Recarregue a página para tentar novamente.</p>';
    $('openingHours').textContent='Consulte os horários com a barbearia.';
